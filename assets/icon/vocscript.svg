@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Icône de vocscript : la voix (barres de niveau, comme la bulle de dictée) sur le rouge de la marque.
+       Gabarit macOS : corps de 824 px centré dans 1024 px, coins arrondis, ombre portée incluse. -->
+  <defs>
+    <linearGradient id="fond" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F2575D"/>
+      <stop offset="1" stop-color="#BE2630"/>
+    </linearGradient>
+    <linearGradient id="reflet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="ombre" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="16"/>
+      <feOffset dy="14"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.30"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="relief" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="7"/>
+      <feOffset dy="6"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.22"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#ombre)">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#fond)"/>
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#reflet)"/>
+  </g>
+  <g fill="#FFFFFF" filter="url(#relief)">
+    <rect x="232" y="427" width="76" height="170" rx="38"/>
+    <rect x="353" y="342" width="76" height="340" rx="38"/>
+    <rect x="474" y="272" width="76" height="480" rx="38"/>
+    <rect x="595" y="367" width="76" height="290" rx="38"/>
+    <rect x="716" y="417" width="76" height="190" rx="38"/>
+  </g>
+</svg>

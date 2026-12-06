@@ -1,0 +1,99 @@
+name: Release
+
+# Publie vocscript.app (zip + empreinte) sur une étiquette vX.Y.Z, après un test sur un Mac vierge
+# (le runner) : installation par install.sh, signature, transcription réelle.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Version de l'étiquette = version du code
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          code="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          [ "$tag" = "$code" ] || { echo "étiquette $tag ≠ Cargo.toml $code"; exit 1; }
+
+      - name: Archive sherpa-onnx vérifiée
+        run: scripts/sherpa-archive.sh "$RUNNER_TEMP/sherpa"
+
+      - name: Compilation
+        env:
+          SHERPA_ONNX_ARCHIVE_DIR: ${{ runner.temp }}/sherpa
+        run: |
+          cargo test --release
+          cargo build --release
+          scripts/verifier-binaire.sh target/release/vocscript
+
+      # Certificat de signature dédié (identité stable d'une version à l'autre : macOS garde les
+      # autorisations micro et Accessibilité après une mise à jour). Sans lui, pas de release.
+      - name: Certificat de signature
+        env:
+          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          [ -n "$CERT_P12" ] || { echo "secret MACOS_CERT_P12 absent"; exit 1; }
+          kc="$RUNNER_TEMP/signature.keychain-db"
+          pass="$(openssl rand -hex 16)"
+          security create-keychain -p "$pass" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pass" "$kc"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+
+      - name: Application
+        env:
+          VOCSCRIPT_SIGN_IDENTITY: vocscript release
+        run: |
+          mkdir -p dist
+          target/release/vocscript install-app --dir dist --bundle-only
+          codesign --verify --deep --strict --verbose=2 dist/vocscript.app
+          codesign -d -r- dist/vocscript.app
+          codesign -dvv dist/vocscript.app 2>&1 | grep -q "Authority=vocscript release" || { echo "app non signée par le certificat de release"; exit 1; }
+          cd dist
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent vocscript.app vocscript-macos-arm64.zip
+          shasum -a 256 vocscript-macos-arm64.zip > vocscript-macos-arm64.zip.sha256
+          cat vocscript-macos-arm64.zip.sha256
+
+      - name: Test sur Mac vierge (installation, signature, transcription)
+        run: |
+          set -x
+          # sans le certificat dans le trousseau, comme chez un utilisateur
+          security delete-keychain "$RUNNER_TEMP/signature.keychain-db"
+          export VOCSCRIPT_ARCHIVE="$PWD/dist/vocscript-macos-arm64.zip" VOCSCRIPT_DEST="$RUNNER_TEMP/apps" VOCSCRIPT_NO_OPEN=1
+          bash install.sh
+          app="$RUNNER_TEMP/apps/vocscript.app"
+          codesign --verify --deep --strict "$app"
+          bin="$app/Contents/MacOS/vocscript"
+          "$bin" --version
+          export VOCSCRIPT_HOME="$RUNNER_TEMP/home"
+          mkdir -p "$VOCSCRIPT_HOME"
+          printf '[general]\nuse_gpu = false\nlanguage = "en"\n' > "$VOCSCRIPT_HOME/config.toml"
+          "$bin" doctor || true
+          "$bin" models download base-q5_1
+          "$bin" models download silero-v6.2.0
+          say -o "$RUNNER_TEMP/essai.aiff" "Hello, this is a test of the transcription."
+          afconvert -f WAVE -d LEI16@16000 "$RUNNER_TEMP/essai.aiff" "$RUNNER_TEMP/essai.wav"
+          "$bin" transcribe "$RUNNER_TEMP/essai.wav" --model base-q5_1 --stdout txt | tee "$RUNNER_TEMP/essai.txt"
+          grep -qi "test" "$RUNNER_TEMP/essai.txt"
+          bash install.sh --uninstall
+          [ ! -d "$app" ]
+
+      - name: Publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/vocscript-macos-arm64.zip dist/vocscript-macos-arm64.zip.sha256 \
+            --title "vocscript ${GITHUB_REF_NAME#v}" --generate-notes

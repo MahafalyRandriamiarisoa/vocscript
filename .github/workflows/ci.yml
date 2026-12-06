@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14   # Apple Silicon (M1) : le binaire doit y tourner tel quel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Archive sherpa-onnx vérifiée
+        run: scripts/sherpa-archive.sh "$RUNNER_TEMP/sherpa"
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        env:
+          SHERPA_ONNX_ARCHIVE_DIR: ${{ runner.temp }}/sherpa
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests
+        env:
+          SHERPA_ONNX_ARCHIVE_DIR: ${{ runner.temp }}/sherpa
+        run: cargo test
+      - name: Build portable vérifié
+        env:
+          SHERPA_ONNX_ARCHIVE_DIR: ${{ runner.temp }}/sherpa
+        run: |
+          cargo build --release
+          scripts/verifier-binaire.sh target/release/vocscript

@@ -1,0 +1,16 @@
+# Compilation
+target/
+/target-*/
+
+# Sauvegardes et réglages locaux (jamais publiés)
+.sauvegardes/
+.claude/
+.DS_Store
+
+# Audio (les enregistrements ne vont jamais dans le dépôt)
+*.wav
+!tests/**/*.wav
+
+# Notes de travail locales (non publiées) : veille, backlog avec mesures d'usage
+/BACKLOG.md
+/veille/

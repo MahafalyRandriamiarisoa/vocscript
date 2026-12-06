@@ -1,0 +1,79 @@
+[package]
+name = "vocscript"
+version = "0.2.0"
+edition = "2024"
+description = "Dictée vocale et transcription 100 % locales (Whisper) : CLI, démon de dictée, dossiers surveillés, API HTTP, serveur MCP, banc d'essai WER/CER."
+license = "MIT"
+default-run = "vocscript"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.6", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+# Réglages écrits depuis la fenêtre de l'app en gardant les commentaires de config.toml
+toml_edit = "0.25"
+directories = "6"
+chrono = { version = "0.4", features = ["serde"] }
+regex = "1"
+strsim = "0.11"
+unicode-normalization = "0.1"
+sha2 = "0.10"
+ctrlc = { version = "3", optional = true }
+indicatif = { version = "0.18", optional = true }
+libc = "0.2"
+
+# Audio
+whisper-rs = { version = "0.16", features = ["metal", "raw-api"], optional = true }
+symphonia = { version = "0.6", features = ["all"], optional = true }
+cpal = { version = "0.18", optional = true }
+hound = { version = "3.5", optional = true }
+# Diarisation (qui parle ?) : segmentation pyannote + empreintes vocales, ONNX, lien statique
+sherpa-onnx = { version = "2.0.1", optional = true }
+
+# Stockage, réseau, automatisation
+rusqlite = { version = "0.41", features = ["bundled"] }
+ureq = { version = "3", features = ["json"] }
+notify = { version = "8", optional = true }
+axum = { version = "0.8", features = ["multipart"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+# Démon de dictée (raccourci global, barre des menus, presse-papiers, saisie)
+global-hotkey = { version = "0.9", optional = true }
+tray-icon = { version = "0.26", optional = true }
+tao = { version = "0.37", optional = true }
+arboard = { version = "3.7", optional = true }
+enigo = { version = "0.6", optional = true }
+# Fenêtres flottantes (bulle d'état, fenêtre de dictée) : WebView système, sans moteur embarqué
+wry = { version = "0.57", default-features = false, optional = true }
+raw-window-handle = { version = "0.6", optional = true }
+
+[features]
+default = ["full"]
+# Tout vocscript (macOS) : audio, Whisper, démon de dictée, interface.
+full = ["dep:whisper-rs", "dep:symphonia", "dep:cpal", "dep:hound", "dep:sherpa-onnx", "dep:notify", "dep:global-hotkey", "dep:tray-icon", "dep:tao", "dep:arboard", "dep:enigo", "dep:wry", "dep:raw-window-handle", "dep:ctrlc", "dep:indicatif"]
+
+[[bin]]
+name = "vocscript"
+path = "src/main.rs"
+required-features = ["full"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication", "NSPanel", "NSWindow", "NSResponder", "NSView", "NSColor", "NSScreen", "NSEvent", "NSButton", "NSControl", "NSGraphics", "NSApplication", "NSBox", "NSTextField", "NSFont", "NSFontDescriptor", "NSText", "NSAppearance", "NSParagraphStyle", "NSLayoutConstraint", "NSCell"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSGeometry", "NSArray", "NSEnumerator"] }
+
+[profile.dev]
+opt-level = 1
+
+# whisper.cpp, le décodage et le rééchantillonnage doivent être optimisés même en dev.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+# Binaire distribué : optimisation maximale (build plus long, exécution plus rapide).
+lto = "fat"
+codegen-units = 1
+strip = true

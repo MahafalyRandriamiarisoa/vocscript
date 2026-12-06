@@ -1,0 +1,15 @@
+# Build portable : le binaire doit tourner sur tout Mac Apple Silicon (M1 et suivants) sous
+# macOS 14 ou plus récent, quelle que soit la machine qui compile.
+
+[target.aarch64-apple-darwin]
+# apple-m1 = le plus petit dénominateur commun d'Apple Silicon (pas d'i8mm, présent dès le M2).
+rustflags = ["-C", "target-cpu=apple-m1"]
+
+[env]
+# whisper.cpp (ggml) : sans cela, CMake compile avec -mcpu=native, c'est-à-dire pour la seule
+# machine qui compile (un binaire fait sur M3 peut planter sur M1, instruction illégale).
+# Les variables GGML_* et CMAKE_* sont transmises à CMake par whisper-rs-sys.
+GGML_NATIVE = "OFF"
+GGML_CPU_ARM_ARCH = "armv8.4-a+fp16+dotprod"
+CMAKE_OSX_DEPLOYMENT_TARGET = "14.0"
+MACOSX_DEPLOYMENT_TARGET = "14.0"

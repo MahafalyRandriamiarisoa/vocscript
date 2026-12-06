@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vocscript</title>
+<link rel="stylesheet" href="__BASE__app.css">
+</head>
+<body>
+<div id="shell">
+  <aside id="side">
+    <div class="side-top" data-drag></div>
+    <div class="brand" data-drag><img id="logo" alt="" src="__ICON__"><span>vocscript</span></div>
+    <nav id="nav"></nav>
+    <div class="side-foot"><div id="foot"></div></div>
+  </aside>
+  <div id="content">
+    <div class="topbar" data-drag>
+      <div class="range" id="range" title="Période">
+        <button data-d="7">7 j</button><button data-d="30">30 j</button><button data-d="90">90 j</button><button data-d="0">Tout</button>
+      </div>
+    </div>
+    <main id="main"></main>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="__BASE__app.js"></script>
+</body>
+</html>
