@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14   # Apple Silicon (M1) : le binaire doit y tourner tel quel
+    runs-on: macos-15   # Apple Silicon (M1) ; le binaire vise macOS 14 (MACOSX_DEPLOYMENT_TARGET)
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
