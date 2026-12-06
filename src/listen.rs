@@ -240,7 +240,7 @@ impl Gate {
         self.partial.extend_from_slice(x);
         let n = self.partial.len() / FRAME * FRAME;
         let frames: Vec<f32> = self.partial.drain(..n).collect();
-        for f in frames.chunks_exact(FRAME) {
+        for f in frames.as_chunks::<FRAME>().0 {
             self.frame(f, &mut out);
         }
         out

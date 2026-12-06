@@ -684,6 +684,14 @@ fn sign_identity() -> String {
     if found { LOCAL_SIGN_IDENTITY.into() } else { "-".into() }
 }
 
+/// Identifiant (CFBundleIdentifier) d'une app déjà installée, s'il se lit.
+fn bundle_id_of(app: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(app.join("Contents/Info.plist")).ok()?;
+    let after = text.split_once("<key>CFBundleIdentifier</key>")?.1;
+    let value = after.split_once("<string>")?.1.split_once("</string>")?.0.trim();
+    (!value.is_empty()).then(|| value.to_string())
+}
+
 fn sign_app(app: &Path) {
     let codesign =
         |id: &str| std::process::Command::new("codesign").args(["--force", "--deep", "-s", id]).arg(app).output();
@@ -714,6 +722,17 @@ const APP_ICON: &[u8] = include_bytes!("../assets/icon/vocscript.icns");
 fn cmd_install_app(cfg: &Config, dir: &str, login: bool, serve: bool, bundle_only: bool) -> Result<()> {
     let exe = std::env::current_exe()?;
     let app = config::expand_tilde(dir).join("vocscript.app");
+    // Une app d'un autre identifiant (version publiée ↔ version compilée avec d'autres options) n'est pas
+    // remplacée sans le vouloir : elle perdrait ses autorisations et son LaunchAgent.
+    if let Some(other) = bundle_id_of(&app).filter(|id| id != config::BUNDLE_ID)
+        && std::env::var("VOCSCRIPT_FORCE").as_deref() != Ok("1")
+    {
+        bail!(
+            "{} est une autre version de vocscript ({other}, celle-ci est {}). Choisissez un autre dossier (--dir) ou relancez avec VOCSCRIPT_FORCE=1 pour la remplacer.",
+            app.display(),
+            config::BUNDLE_ID
+        );
+    }
     let macos = app.join("Contents/MacOS");
     std::fs::create_dir_all(&macos)?;
     // Copie puis renommage : écraser en place un binaire en cours d'exécution (démon, serve) le

@@ -207,9 +207,9 @@ impl NativeHud {
             self.dot.setAlphaValue(a);
         }
         if self.look.wave {
-            for i in 0..BARS {
+            for (i, h) in self.heights.iter_mut().enumerate() {
                 let phase = (t - i as f64 * 0.07) * std::f64::consts::TAU;
-                self.heights[i] = 3.0 + 9.0 * (0.5 - 0.5 * phase.cos());
+                *h = 3.0 + 9.0 * (0.5 - 0.5 * phase.cos());
             }
             self.place_bars();
         }
