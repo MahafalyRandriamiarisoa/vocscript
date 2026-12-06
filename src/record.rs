@@ -226,7 +226,7 @@ pub fn run(cfg: &Config, a: RecordArgs) -> Result<()> {
         match crate::depot::write(cfg, &t, &subject, &started_at, Some(&out), Some(&dir)) {
             Ok(Some(p)) => println!("{}", p.display()),
             Ok(None) => {}
-            Err(e) => eprintln!("dépotoir : {e:#}"),
+            Err(e) => eprintln!("dépôt : {e:#}"),
         }
         for l in pipeline::send_webhooks(cfg, &t) {
             eprintln!("{l}");

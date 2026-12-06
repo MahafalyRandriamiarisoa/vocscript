@@ -774,7 +774,7 @@ async fn transcript(State(s): St, AxPath(id): AxPath<i64>) -> Result<Json<Value>
     .await?
 }
 
-/// Compte rendu à la demande par le LLM configuré ; enregistré dans l'historique et le dépotoir.
+/// Compte rendu à la demande par le LLM configuré ; enregistré dans l'historique et le dépôt.
 async fn summarize(State(s): St, AxPath(id): AxPath<i64>) -> Result<Json<Value>, ApiError> {
     if !llm::long_tasks_available(&s.cfg) {
         return Err(ApiError(
@@ -798,7 +798,7 @@ async fn summarize(State(s): St, AxPath(id): AxPath<i64>) -> Result<Json<Value>,
     .await?
 }
 
-/// Insère (ou remplace) la section « Compte rendu » d'un .txt du dépotoir, sans toucher au reste.
+/// Insère (ou remplace) la section « Compte rendu » d'un .txt du dépôt, sans toucher au reste.
 fn add_summary_to_depot(path: &std::path::Path, summary: &str) -> Result<()> {
     const TR: &str = "=== Transcription ===";
     const CR: &str = "=== Compte rendu ===";
@@ -929,7 +929,7 @@ struct VoicesReq {
 /// Une correction à la fois : chacune relit l'historique, le modifie et réécrit les fichiers.
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
 
-/// Nom de voix accepté : il s'écrit tel quel dans le dépotoir (« [01:05] Alice : … »,
+/// Nom de voix accepté : il s'écrit tel quel dans le dépôt (« [01:05] Alice : … »,
 /// « Voix : Alice, Moi »), d'où l'exclusion de « : , [ ] ».
 fn clean_voice(s: &str) -> Result<String, ApiError> {
     let v = s.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -941,7 +941,7 @@ fn clean_voice(s: &str) -> Result<String, ApiError> {
 
 /// Correction des voix depuis le hub : voix de lignes précises (marquées « corrigées à la main »,
 /// gardées par une nouvelle diarisation) ou nouveau nom d'une voix partout. Enregistré dans
-/// l'historique, les exports du dossier de l'enregistrement et le .txt du dépotoir.
+/// l'historique, les exports du dossier de l'enregistrement et le .txt du dépôt.
 async fn voices(State(s): St, AxPath(id): AxPath<i64>, Json(r): Json<VoicesReq>) -> Result<Json<Value>, ApiError> {
     if s.replica.is_some() {
         return Err(ApiError(
@@ -991,14 +991,14 @@ async fn voices(State(s): St, AxPath(id): AxPath<i64>, Json(r): Json<VoicesReq>)
     .await?
 }
 
-/// Montre le .txt du dépotoir dans le Finder.
+/// Montre le .txt du dépôt dans le Finder.
 async fn reveal(State(s): St, AxPath(id): AxPath<i64>) -> Result<Json<Value>, ApiError> {
     match crate::depot::find_by_history(&s.cfg, id) {
         Some(p) => {
             let _ = std::process::Command::new("open").arg("-R").arg(p).spawn();
             Ok(Json(json!({ "ok": true })))
         }
-        None => Err(ApiError(StatusCode::NOT_FOUND, "pas de fichier dans le dépotoir".into())),
+        None => Err(ApiError(StatusCode::NOT_FOUND, "pas de fichier dans le dépôt".into())),
     }
 }
 

@@ -21,6 +21,52 @@ pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/models/delete", post(models_delete))
         .route("/api/update/check", post(update_check))
         .route("/api/update/install", post(update_install))
+        .route("/api/skill", get(skill_get).post(skill_post))
+}
+
+// --- skill pour les agents IA (à la demande seulement) ------------------------------
+
+fn skill_state() -> Value {
+    let cfg = Config::load().unwrap_or_default();
+    let agents: Vec<Value> = crate::skill::targets()
+        .iter()
+        .map(|t| json!({ "agent": t.agent, "present": t.present, "installed": t.installed, "foreign": t.foreign }))
+        .collect();
+    json!({
+        "agents": agents,
+        "installed": crate::skill::targets().iter().any(|t| t.installed),
+        "up_to_date": crate::skill::up_to_date(&cfg),
+        "depot": !cfg.recorder.depot.trim().is_empty(),
+    })
+}
+
+async fn skill_get() -> Response {
+    match tokio::task::spawn_blocking(skill_state).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct SkillReq {
+    action: String,
+}
+
+async fn skill_post(Json(r): Json<SkillReq>) -> Response {
+    let res = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        match r.action.as_str() {
+            "install" => crate::skill::install(&Config::load().unwrap_or_default()).map(|_| ())?,
+            "uninstall" => crate::skill::uninstall().map(|_| ())?,
+            _ => anyhow::bail!("action inconnue"),
+        }
+        Ok(skill_state())
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => err(StatusCode::BAD_REQUEST, format!("{e:#}")),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
 }
 
 // --- mises à jour (à la demande seulement) ------------------------------------------

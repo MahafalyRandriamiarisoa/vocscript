@@ -1,5 +1,5 @@
 //! Sujet principal d'une transcription (titre court + mots-clés), pour nommer les fichiers du
-//! dépotoir. Avec un LLM actif, le titre est rédigé par le
+//! dépôt. Avec un LLM actif, le titre est rédigé par le
 //! modèle, si possible dans le même appel que le compte rendu ; sinon il est tiré des
 //! mots les plus caractéristiques : fréquence, termes du dictionnaire personnel, sigles,
 //! expressions de deux mots qui reviennent, hors mots vides du français et de l'anglais.

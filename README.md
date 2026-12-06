@@ -51,6 +51,9 @@ La **fenêtre vocscript** (barre des menus > Ouvrir vocscript, ou ⌘, pour les 
   correction des voix.
 - **Dictées** récentes et **Dictionnaire** : un mot mal reconnu se corrige une fois pour toutes ;
   vocscript apprend aussi des corrections faites juste après une dictée.
+- **Agents IA** : chaque enregistrement est déposé en texte dans `~/Documents/vocscript/Depot`.
+  Un clic (Réglages > Enregistrement > Skill pour vos agents IA) apprend à Claude Code, Codex et
+  aux autres agents où le trouver : « fais le compte rendu de la réunion de ce matin ».
 - **Réglages** : touche et raccourcis, insertion, micro, enregistrement, formats d'export,
   modèles, autorisations, confidentialité, LLM local.
 
@@ -107,7 +110,7 @@ pour la seule machine qui compile.
 
 ## Documentation
 
-- [Guide détaillé](docs/guide.md) : mode Enregistrement, dépotoir des transcriptions pour vos
+- [Guide détaillé](docs/guide.md) : mode Enregistrement, dépôt des transcriptions (et son skill) pour vos
   agents IA, diarisation, écoute continue, dictionnaire, LLM local, ligne de commande, API HTTP,
   serveur MCP, dossiers surveillés, banc d'essai WER/CER.
 - [Recette sur un Mac vierge](docs/test-mac-vierge.md).

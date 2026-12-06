@@ -21,6 +21,7 @@ mod pipeline;
 mod record;
 mod server;
 mod settings;
+mod skill;
 mod store;
 mod text;
 mod update;
@@ -51,11 +52,11 @@ enum Cmd {
     Dictate(dictate::DictateArgs),
     /// Enregistre le micro (et l'audio système via un périphérique de bouclage), avec aperçu en direct.
     Record(record::RecordArgs),
-    /// Écoute continue : chaque conversation est transcrite et déposée dans le dépotoir ;
+    /// Écoute continue : chaque conversation est transcrite et déposée dans le dépôt ;
     /// l'audio n'est jamais écrit sur le disque.
     Listen(listen::ListenArgs),
     /// Diarisation (qui parle ?) avec un seul micro : étiquette les voix d'une transcription de
-    /// l'historique (t<ID>, audio conservé) et met à jour exports et dépotoir.
+    /// l'historique (t<ID>, audio conservé) et met à jour exports et dépôt.
     Diarize {
         /// t<ID> de l'historique, ou fichier audio (affiche alors les tours de parole).
         target: String,
@@ -165,6 +166,12 @@ enum Cmd {
     },
     /// Diagnostic : modèles, micro, permissions, ffmpeg, LLM, mode local.
     Doctor,
+    /// Skill « vocscript-depot » pour vos agents IA (Claude Code, Codex…) : où trouver le dépôt
+    /// des transcriptions et comment le lire.
+    Skill {
+        #[command(subcommand)]
+        cmd: SkillCmd,
+    },
     /// Crée vocscript.app (barre des menus) pour lancer la dictée hors terminal et à la connexion.
     InstallApp {
         /// Dossier de destination.
@@ -248,7 +255,7 @@ pub struct TranscribeArgs {
     /// N'enregistre pas dans l'historique.
     #[arg(long)]
     no_history: bool,
-    /// Dépose aussi la transcription complète dans le dépotoir ([recorder] depot),
+    /// Dépose aussi la transcription complète dans le dépôt ([recorder] depot),
     /// nommée « AAAA-MM-JJ_HHhMM_sujet.txt ».
     #[arg(long)]
     depot: bool,
@@ -368,7 +375,7 @@ enum HistoryCmd {
     /// Supprime une entrée (t<ID> pour une transcription, d<ID> pour une dictée).
     Delete {
         key: String,
-        /// Supprime aussi le .txt du dépotoir et le dossier de l'enregistrement (audio, exports).
+        /// Supprime aussi le .txt du dépôt et le dossier de l'enregistrement (audio, exports).
         #[arg(long)]
         files: bool,
     },
@@ -376,6 +383,16 @@ enum HistoryCmd {
     Stats,
     /// Applique la politique de conservation.
     Purge,
+}
+
+#[derive(Subcommand)]
+enum SkillCmd {
+    /// Installe (ou met à jour) le skill chez chaque agent IA présent sur ce Mac.
+    Install,
+    /// Retire le skill partout où vocscript l'a installé.
+    Uninstall,
+    /// Affiche où le skill est installé.
+    Status,
 }
 
 #[derive(Subcommand)]
@@ -519,6 +536,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Bench(a) => bench::run(&cfg, a),
         Cmd::Config { cmd } => cmd_config(&cfg, cmd),
         Cmd::Doctor => cmd_doctor(&cfg),
+        Cmd::Skill { cmd } => cmd_skill(&cfg, cmd),
         Cmd::InstallApp { dir, login, serve, bundle_only } => cmd_install_app(&cfg, &dir, login, serve, bundle_only),
     }
 }
@@ -682,6 +700,40 @@ fn sign_identity() -> String {
         .output()
         .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(&format!("\"{LOCAL_SIGN_IDENTITY}\"")));
     if found { LOCAL_SIGN_IDENTITY.into() } else { "-".into() }
+}
+
+fn cmd_skill(cfg: &Config, cmd: SkillCmd) -> Result<()> {
+    match cmd {
+        SkillCmd::Install => {
+            for d in skill::install(cfg)? {
+                println!("installé : {}", d.display());
+            }
+        }
+        SkillCmd::Uninstall => {
+            let done = skill::uninstall()?;
+            if done.is_empty() {
+                println!("le skill n'était installé nulle part");
+            }
+            for d in done {
+                println!("retiré : {}", d.display());
+            }
+        }
+        SkillCmd::Status => {
+            for t in skill::targets() {
+                let state = if t.installed {
+                    "installé"
+                } else if t.foreign {
+                    "un autre skill porte ce nom (laissé tel quel)"
+                } else if t.present {
+                    "non installé"
+                } else {
+                    "agent absent"
+                };
+                println!("{:<18} {state:<12} {}", t.agent, t.dir.display());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Identifiant (CFBundleIdentifier) d'une app déjà installée, s'il se lit.
@@ -985,8 +1037,8 @@ fn cmd_transcribe(cfg: &Config, a: TranscribeArgs) -> Result<()> {
                 .unwrap_or_else(|_| chrono::Local::now());
             match depot::write(cfg, &t, s, &started, Some(f), Some(&out_dir)) {
                 Ok(Some(p)) => println!("{}", p.display()),
-                Ok(None) => eprintln!("dépotoir désactivé ([recorder] depot vide)"),
-                Err(e) => eprintln!("dépotoir : {e:#}"),
+                Ok(None) => eprintln!("dépôt désactivé ([recorder] depot vide)"),
+                Err(e) => eprintln!("dépôt : {e:#}"),
             }
         }
         eprintln!(

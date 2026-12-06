@@ -137,7 +137,7 @@ struct RecResult {
     text: String,
     note: String,
     duration: f64,
-    /// Transcription déposée dans le dépotoir (`~/…/2026-11-08_14h32_sujet.txt`), vide sinon.
+    /// Transcription déposée dans le dépôt (`~/…/2026-11-08_14h32_sujet.txt`), vide sinon.
     file: String,
     #[serde(skip)]
     dir: PathBuf,
@@ -831,14 +831,14 @@ fn processing_thread(
                 let yld = pipeline::Yield { flag: take_pending.clone(), serve: &mut serve };
                 match transcribe_recording(&cfg, &engine, &dict, session, &path, stereo, &proxy, Some(yld)) {
                     // Diarisation (CPU, ~7 min pour 40 min d'audio), compte rendu LLM (2 à 5 min),
-                    // exports et dépotoir : sans le moteur, donc hors de ce fil, pour qu'une dictée
+                    // exports et dépôt : sans le moteur, donc hors de ce fil, pour qu'une dictée
                     // ne patiente pas derrière.
                     Ok(_) if drop_discarded(&cfg, &discards, session, &path) => {}
                     Ok((t, finish)) => {
                         let (cfg, dict, p, dq) = (cfg.clone(), dict.clone(), proxy.clone(), discards.clone());
                         let dir = path.parent().map(|p| p.to_path_buf());
                         let spawned = std::thread::Builder::new().name("rec-publish".into()).spawn(move || {
-                            // Supprimé : ni diarisation, ni compte rendu (envoyé à un LLM), ni dépotoir.
+                            // Supprimé : ni diarisation, ni compte rendu (envoyé à un LLM), ni dépôt.
                             if drop_discarded(&cfg, &dq, session, &path) {
                                 return;
                             }
@@ -964,7 +964,7 @@ fn rec_error(session: u64, e: anyhow::Error, path: &std::path::Path) -> UserEven
 
 /// Sessions d'enregistrement supprimées (essais) avant la fin de leur traitement. Partagé entre la
 /// boucle d'événements, qui les marque, et les fils de transcription et de publication, qui
-/// abandonnent alors le travail : pas de compte rendu LLM, d'historique, d'exports, de dépotoir
+/// abandonnent alors le travail : pas de compte rendu LLM, d'historique, d'exports, de dépôt
 /// ni de webhooks pour un enregistrement que l'utilisateur a jeté.
 #[derive(Clone, Default)]
 struct Discards(Arc<Mutex<Vec<u64>>>);
@@ -1059,7 +1059,7 @@ fn transcribe_recording(
     pipeline::transcribe_file_split(engine, cfg, dict, path, &req, Some(progress), yld)
 }
 
-/// Fin d'enregistrement, partie sans moteur : compte rendu, historique, exports, dépotoir.
+/// Fin d'enregistrement, partie sans moteur : compte rendu, historique, exports, dépôt.
 /// `None` : enregistrement supprimé pendant le compte rendu (`discarded` a déjà effacé l'audio),
 /// rien n'est écrit.
 #[allow(clippy::too_many_arguments)]
@@ -1077,7 +1077,7 @@ fn publish_recording(
         // 101 = étape LLM (compte rendu + sujet) : 2 à 5 min avec un modèle gratuit.
         let _ = proxy.send_event(UserEvent::RecProgress { session, pct: 101 });
     }
-    // Compte rendu puis sujet principal : le sujet nomme le fichier du dépotoir et sert de titre
+    // Compte rendu puis sujet principal : le sujet nomme le fichier du dépôt et sert de titre
     // (historique, panneau).
     let (subject, mut notes) =
         text::topic::summarize_and_subject(&cfg.for_recordings(), &mut t, dict, &cfg.recorder.summary);
@@ -1101,7 +1101,7 @@ fn publish_recording(
     let txt = match crate::depot::write(cfg, &t, &subject, &started, Some(path), Some(&dir)) {
         Ok(p) => p,
         Err(e) => {
-            notes.push(format!("dépotoir : {e:#}"));
+            notes.push(format!("dépôt : {e:#}"));
             None
         }
     };
@@ -1111,7 +1111,7 @@ fn publish_recording(
     let html = written.iter().find(|p| p.extension().and_then(|e| e.to_str()) == Some("html")).cloned();
     eprintln!("enregistrement terminé : {} — {} segment(s) — {}", t.title, t.segments.len(), dir.display());
     if let Some(p) = &txt {
-        eprintln!("   dépotoir : {}", p.display());
+        eprintln!("   dépôt : {}", p.display());
     }
     Ok(Some(RecResult {
         title: t.title.clone(),
@@ -2380,7 +2380,7 @@ impl Daemon {
         }
     }
 
-    /// Supprime l'enregistrement qui vient d'être fait (essai) : dépotoir, audio, exports, historique.
+    /// Supprime l'enregistrement qui vient d'être fait (essai) : dépôt, audio, exports, historique.
     /// Pendant la transcription, la suppression a lieu dès qu'elle se termine.
     fn record_delete(&mut self) {
         match self.rec_phase {
@@ -2494,7 +2494,7 @@ impl Daemon {
                 }
             }
             "folder" => {
-                // Le .txt du dépotoir sélectionné dans le Finder, sinon le dossier de l'enregistrement.
+                // Le .txt du dépôt sélectionné dans le Finder, sinon le dossier de l'enregistrement.
                 if let Some(txt) = self.rec_result.as_ref().and_then(|r| r.txt.clone()).filter(|p| p.exists()) {
                     let _ = std::process::Command::new("open").arg("-R").arg(txt).spawn();
                 } else {
@@ -2723,7 +2723,7 @@ impl Daemon {
                 let len =
                     if secs >= 60 { format!("{} min {:02} s", secs / 60, secs % 60) } else { format!("{secs} s") };
                 let (head, place) = match result.txt.as_ref().and_then(|p| p.file_name()) {
-                    Some(name) => ("vocscript — déposé dans le dépotoir", name.to_string_lossy().into_owned()),
+                    Some(name) => ("vocscript — ajouté au dépôt", name.to_string_lossy().into_owned()),
                     None => ("vocscript — transcription terminée", crate::depot::tilde(&result.dir)),
                 };
                 notify(head, &format!("{} ({len}) → {place}", result.title));

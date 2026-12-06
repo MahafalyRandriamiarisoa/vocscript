@@ -51,6 +51,10 @@ uninstall() {
     rm -f "$AGENT"
   fi
   rm -rf "$APP"
+  # skill pour les agents IA, seulement s'il a été installé par vocscript
+  for d in "$HOME/.claude/skills/vocscript-depot" "$HOME/.codex/skills/vocscript-depot" "$HOME/.agents/skills/vocscript-depot"; do
+    if grep -qs "Installé par vocscript" "$d/SKILL.md"; then rm -f "$d/SKILL.md"; rmdir "$d" 2>/dev/null || true; fi
+  done
   say "vocscript est désinstallé."
   if [ "${1:-}" = "--purge" ]; then
     rm -rf "$HOME/Library/Application Support/vocscript" "$HOME/Library/Logs/vocscript.log"

@@ -284,7 +284,7 @@ async function viewTranscripts(my, id) {
     sum,
     h('div', { class: 'row wrap' }, t.media && !META.replica && h('button', { class: 'btn primary', onclick: () => { location.hash = `lecture/${id}`; } }, 'Écouter et corriger les voix'),
       t.summary.kind !== 'llm' && META.llm && ask,
-      t.depot && h('button', { class: 'btn', onclick: () => api(`api/transcripts/${id}/reveal`, {}).catch(() => {}) }, 'Montrer dans le dépotoir'),
+      t.depot && h('button', { class: 'btn', onclick: () => api(`api/transcripts/${id}/reveal`, {}).catch(() => {}) }, 'Montrer dans le dépôt'),
       h('button', { class: 'btn', onclick: e => { navigator.clipboard.writeText(t.segments.map(s => s.text).join('\n')); e.target.textContent = 'Copié'; } }, 'Copier le texte')),
     h('div', { class: 'segs' }, t.segments.map(s => h('p', {}, h('time', {}, clock(s.start)), h('span', {}, s.speaker && h('b', {}, s.speaker), s.text)))));
 }
@@ -292,7 +292,7 @@ async function viewTranscripts(my, id) {
 // --- écoute et correction des voix -----------------------------------------------------
 
 // Lecture synchronisée avec l'audio ; un clic sur le nom d'une voix la corrige. Les corrections
-// partent par lots vers le hub, qui réécrit l'historique, les exports et le dépotoir.
+// partent par lots vers le hub, qui réécrit l'historique, les exports et le dépôt.
 async function viewLecture(my, arg) {
   const id = Number(arg);
   const t = await api(`api/transcripts/${id}`);
@@ -689,6 +689,38 @@ function showRestart() {
 function srow(label, help, ctl) {
   return h('div', { class: 'srow' }, h('div', { class: 'lab' }, h('b', {}, label), help && h('small', {}, help)), h('div', { class: 'ctl' }, ctl));
 }
+// Skill « vocscript-depot » : apprend à vos agents IA (Claude Code, Codex…) où lire le dépôt.
+// Installé seulement sur clic, dans le dossier de skills de chaque agent présent.
+function skillRow() {
+  const status = h('small', {}, 'Vérification…');
+  const ctl = h('div', { class: 'row' });
+  const row = h('div', { class: 'srow' },
+    h('div', { class: 'lab' }, h('b', {}, 'Skill pour vos agents IA'),
+      h('small', {}, 'Apprend à Claude Code, Codex et aux autres agents où trouver vos transcriptions et comment les lire.'), status),
+    h('div', { class: 'ctl' }, ctl));
+  const render = s => {
+    const present = s.agents.filter(a => a.present && !a.foreign).map(a => a.agent);
+    const inst = s.agents.filter(a => a.installed).map(a => a.agent);
+    const act = (action, label, primary) => h('button', { class: 'btn' + (primary ? ' primary' : ''), onclick: async e => {
+      e.target.disabled = true;
+      try { render(await post('api/skill', { action })); toast(action === 'install' ? 'Skill installé' : 'Skill retiré'); }
+      catch (err) { toast(err.message, true); e.target.disabled = false; }
+    } }, label);
+    if (!s.depot) { status.textContent = 'Activez d\'abord le dépôt des transcriptions.'; set(ctl); return; }
+    if (inst.length) {
+      status.textContent = `Installé pour : ${inst.join(', ')}.` + (s.up_to_date ? '' : ' Une mise à jour est disponible.');
+      set(ctl, !s.up_to_date && act('install', 'Mettre à jour', true), act('uninstall', 'Retirer'));
+    } else if (present.length) {
+      status.textContent = `Agents trouvés : ${present.join(', ')}.`;
+      set(ctl, act('install', 'Installer', true));
+    } else {
+      status.textContent = 'Aucun agent IA trouvé sur ce Mac (Claude Code, Codex…).';
+      set(ctl);
+    }
+  };
+  api('api/skill').then(render).catch(e => { status.textContent = e.message; });
+  return row;
+}
 const group = (title, ...rows) => [title && h('div', { class: 'group-t' }, title), h('div', { class: 'group' }, rows)];
 
 const SETTINGS_PAGES = {
@@ -746,9 +778,10 @@ const SETTINGS_PAGES = {
       srow('Enregistrements', 'Audio et exports, un dossier par enregistrement.',
         h('div', { class: 'row' }, txt(v['recorder.dir'], x => saveSetting('recorder.dir', x), { placeholder: '~/Documents/vocscript', wide: true }),
           NATIVE && h('button', { class: 'btn', onclick: () => native('open', { what: 'recordings' }) }, 'Ouvrir'))),
-      srow('Dépotoir des transcriptions', 'Un fichier texte par enregistrement, lisible par vos outils (agents IA, scripts).',
+      srow('Dépôt des transcriptions', 'Un fichier texte par enregistrement, lisible par vos outils (agents IA, scripts).',
         h('div', { class: 'row' }, txt(v['recorder.depot'], x => saveSetting('recorder.depot', x), { placeholder: 'désactivé', wide: true }),
           NATIVE && h('button', { class: 'btn', onclick: () => native('open', { what: 'depot' }) }, 'Ouvrir')))),
+    group('Agents IA', skillRow()),
   ]],
   transcription: ['Transcription', 'Fichiers, réunions et écoute continue.', (v, S) => [
     group(null,

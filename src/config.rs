@@ -440,7 +440,7 @@ pub struct RecorderCfg {
     pub discreet: bool,
     /// Panneau absent des partages d'écran et des captures (NSWindowSharingNone).
     pub hide_from_capture: bool,
-    /// Dépotoir : chaque enregistrement y dépose sa transcription complète en .txt nommé
+    /// Dépôt : chaque enregistrement y dépose sa transcription complète en .txt nommé
     /// `AAAA-MM-JJ_HHhMM_sujet.txt` ; vide = désactivé.
     pub depot: String,
 }
@@ -455,13 +455,13 @@ impl Default for RecorderCfg {
             max_minutes: 240,
             discreet: true,
             hide_from_capture: true,
-            depot: "~/Documents/vocscript/depotoir".into(),
+            depot: "~/Documents/vocscript/Depot".into(),
         }
     }
 }
 
 /// Écoute continue : le micro reste ouvert, chaque conversation est transcrite et déposée dans
-/// le dépotoir ; l'audio n'est jamais écrit.
+/// le dépôt ; l'audio n'est jamais écrit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ListenCfg {
@@ -672,7 +672,7 @@ live = true                      # transcription en direct dans le panneau
 max_minutes = 240
 discreet = true                  # pastille compacte en haut à droite ; clic sur ⤢ pour le panneau complet
 hide_from_capture = true         # invisible dans les partages d'écran et captures
-depot = "~/Documents/vocscript/depotoir"   # transcript .txt complet « AAAA-MM-JJ_HHhMM_sujet.txt » ; "" = désactivé
+depot = "~/Documents/vocscript/Depot"   # transcript .txt complet « AAAA-MM-JJ_HHhMM_sujet.txt » ; "" = désactivé
 
 [listen]                         # écoute continue (menu de la barre d'état › Écoute continue)
 enabled = false                  # active au lancement du démon

@@ -10,7 +10,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde_json::json;
 use std::time::Duration;
 
-/// Comment activer un LLM pour les comptes rendus (messages d'erreur, notes du dépotoir).
+/// Comment activer un LLM pour les comptes rendus (messages d'erreur, notes du dépôt).
 pub const HOW_TO_ENABLE: &str = "[llm] enabled = true (Ollama, LM Studio)";
 
 pub struct LlmClient {

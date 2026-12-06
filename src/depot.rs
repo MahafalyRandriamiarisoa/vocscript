@@ -1,4 +1,4 @@
-//! Dépotoir : dossier commun où chaque enregistrement dépose sa transcription complète en .txt,
+//! Dépôt : dossier commun où chaque enregistrement dépose sa transcription complète en .txt,
 //! nommée `AAAA-MM-JJ_HHhMM_sujet-principal.txt`, pour que des agents IA y piochent.
 //!
 //! Le fichier est écrit à part puis renommé d'un coup : un .txt visible est toujours complet.
@@ -12,7 +12,7 @@ use chrono::{DateTime, Local};
 use std::path::{Path, PathBuf};
 
 const README: &str = concat!(
-    "# Dépotoir vocscript
+    "# Dépôt vocscript
 
 Chaque enregistrement (Fn+Espace dans le démon, `vocscript record --transcribe`, ",
     "ou l'écoute continue) dépose ici sa transcription complète en texte brut UTF-8.
@@ -99,7 +99,7 @@ pub fn render(
     if let Some(l) = &subject.llm {
         h.push(("LLM", l.clone()));
     }
-    // Écoute continue : ni audio ni exports (rien n'est gardé hors du dépotoir).
+    // Écoute continue : ni audio ni exports (rien n'est gardé hors du dépôt).
     if let Some(a) = audio {
         h.push(("Audio", a.display().to_string()));
     }
@@ -130,7 +130,7 @@ pub fn render(
     out
 }
 
-/// Dépose la transcription dans le dépotoir et renvoie le chemin du .txt.
+/// Dépose la transcription dans le dépôt et renvoie le chemin du .txt.
 pub fn write(
     cfg: &Config,
     t: &Transcript,
@@ -140,7 +140,7 @@ pub fn write(
     exports: Option<&Path>,
 ) -> Result<Option<PathBuf>> {
     let Some(dir) = cfg.recorder.depot_dir() else { return Ok(None) };
-    std::fs::create_dir_all(&dir).with_context(|| format!("dépotoir {}", dir.display()))?;
+    std::fs::create_dir_all(&dir).with_context(|| format!("dépôt {}", dir.display()))?;
     // notice tenue à jour (le format évolue : écoute continue, téléphone…)
     let readme = dir.join("LISEZMOI.md");
     if std::fs::read_to_string(&readme).ok().as_deref() != Some(README) {
@@ -157,7 +157,7 @@ pub fn write(
     let tmp = dir.join(format!(".{}.tmp", path.file_name().and_then(|f| f.to_str()).unwrap_or("transcript")));
     std::fs::write(&tmp, render(cfg, t, subject, started, audio, exports))
         .with_context(|| format!("écriture de {}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).with_context(|| format!("dépotoir : {}", path.display()))?;
+    std::fs::rename(&tmp, &path).with_context(|| format!("dépôt : {}", path.display()))?;
     Ok(Some(path))
 }
 
@@ -192,15 +192,15 @@ pub fn rewrite(cfg: &Config, path: &Path, t: &Transcript) -> Result<()> {
     let body =
         export::to_txt(t, &ExportOptions { timestamps_in_txt: true, pause_marker_s: cfg.transcribe.pause_marker_s });
     out.push_str(if body.trim().is_empty() { "(rien n'a été entendu)\n" } else { &body });
-    let dir = path.parent().context("dépotoir")?;
+    let dir = path.parent().context("dépôt")?;
     let tmp = dir.join(format!(".{}.tmp", path.file_name().and_then(|f| f.to_str()).unwrap_or("transcript")));
     std::fs::write(&tmp, out).with_context(|| format!("écriture de {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("dépotoir : {}", path.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("dépôt : {}", path.display()))?;
     Ok(())
 }
 
 /// Dossier d'un enregistrement fait par vocscript (Mac ou téléphone) : sous-dossier direct du
-/// dossier des enregistrements, hors dépotoir. Le seul où réécrire des exports sans risquer de
+/// dossier des enregistrements, hors dépôt. Le seul où réécrire des exports sans risquer de
 /// toucher les fichiers d'un dossier quelconque (`~/Downloads`, un corpus de test…).
 pub fn recording_dir(cfg: &Config, source: &str) -> Option<PathBuf> {
     let d = Path::new(source).parent()?.canonicalize().ok()?;
@@ -210,7 +210,7 @@ pub fn recording_dir(cfg: &Config, source: &str) -> Option<PathBuf> {
 }
 
 /// Enregistre une nouvelle attribution des voix (diarisation, correction dans le hub) :
-/// historique, exports du dossier de l'enregistrement, .txt du dépotoir. Rend les fichiers réécrits.
+/// historique, exports du dossier de l'enregistrement, .txt du dépôt. Rend les fichiers réécrits.
 pub fn save_voices(cfg: &Config, st: &crate::store::Store, t: &Transcript) -> Result<Vec<PathBuf>> {
     st.update_transcript(t)?;
     let mut out = Vec::new();
@@ -226,7 +226,7 @@ pub fn save_voices(cfg: &Config, st: &crate::store::Store, t: &Transcript) -> Re
     Ok(out)
 }
 
-/// Retrouve le .txt du dépotoir d'une entrée d'historique (ligne `Historique : vocscript history show <id>`).
+/// Retrouve le .txt du dépôt d'une entrée d'historique (ligne `Historique : vocscript history show <id>`).
 pub fn find_by_history(cfg: &Config, id: i64) -> Option<PathBuf> {
     let dir = cfg.recorder.depot_dir()?;
     let needle = format!(": vocscript history show {id}\n");
@@ -255,9 +255,9 @@ pub struct Forgotten {
     pub history: bool,
 }
 
-/// Supprime un enregistrement : son .txt du dépotoir, son dossier (audio et exports) et son entrée
-/// d'historique. Garde-fous : le .txt doit être dans le dépotoir et le dossier être un sous-dossier
-/// direct du dossier des enregistrements (jamais ce dossier lui-même ni le dépotoir).
+/// Supprime un enregistrement : son .txt du dépôt, son dossier (audio et exports) et son entrée
+/// d'historique. Garde-fous : le .txt doit être dans le dépôt et le dossier être un sous-dossier
+/// direct du dossier des enregistrements (jamais ce dossier lui-même ni le dépôt).
 pub fn forget(cfg: &Config, txt: Option<&Path>, dir: Option<&Path>, history_id: Option<i64>) -> Result<Forgotten> {
     let mut out = Forgotten::default();
     let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
@@ -383,7 +383,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let mut cfg = Config::default();
         cfg.recorder.dir = root.display().to_string();
-        cfg.recorder.depot = root.join("depotoir").display().to_string();
+        cfg.recorder.depot = root.join("Depot").display().to_string();
         let mut t = sample();
         t.id = Some(42);
         let started = Local.with_ymd_and_hms(2026, 11, 10, 9, 11, 0).unwrap();
@@ -394,19 +394,19 @@ mod tests {
         let txt = write(&cfg, &t, &s, &started, Some(&rec.join("enregistrement.wav")), Some(&rec)).unwrap().unwrap();
         assert_eq!(find_by_history(&cfg, 42).as_deref(), Some(txt.as_path()));
         assert_eq!(find_by_history(&cfg, 4), None);
-        // refus : le dossier racine, le dépotoir, un fichier hors du dépotoir
+        // refus : le dossier racine, le dépôt, un fichier hors du dépôt
         let outside = root.join("ailleurs.txt");
         std::fs::write(&outside, b"x").unwrap();
         let f = forget(&cfg, Some(&outside), Some(&root), None).unwrap();
         assert!(f.depot.is_none() && f.dir.is_none() && outside.exists() && root.is_dir());
-        let f = forget(&cfg, None, Some(&root.join("depotoir")), None).unwrap();
+        let f = forget(&cfg, None, Some(&root.join("Depot")), None).unwrap();
         assert!(f.dir.is_none() && txt.exists());
         std::fs::create_dir_all(root.join("projets")).unwrap();
         assert!(forget(&cfg, None, Some(&root.join("projets")), None).unwrap().dir.is_none());
         // suppression normale
         let f = forget(&cfg, Some(&txt), Some(&rec), None).unwrap();
         assert!(f.depot.is_some() && f.dir.is_some());
-        assert!(!txt.exists() && !rec.exists() && root.join("depotoir/LISEZMOI.md").exists());
+        assert!(!txt.exists() && !rec.exists() && root.join("Depot/LISEZMOI.md").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

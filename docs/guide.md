@@ -156,24 +156,24 @@ Pour une réunion, un appel ou une note vocale, sans quitter l'application en co
    actions, questions ouvertes). Une dictée faite pendant cette transcription passe à la fin de
    la fenêtre de 30 s en cours au lieu d'attendre la fin du fichier, puis la transcription
    reprend là où elle s'était arrêtée (une seule source ; pas encore pour micro + audio système).
-4. Fin de transcription : un son, une notification « déposé dans le dépotoir » (sujet, durée,
+4. Fin de transcription : un son, une notification « ajouté au dépôt » (sujet, durée,
    nom du fichier ; elle reste dans le Centre de notifications) et la pastille verte avec le
    sujet pendant 30 s. Un clic sur la pastille ouvre le
    panneau : compte rendu, transcription, **Copier**, **Ouvrir** (éditeur HTML avec lecture
-   synchronisée), **Dossier** (le .txt du dépotoir dans le Finder) et **Nouveau**.
-5. La transcription complète est déposée dans le **dépotoir** (voir plus bas).
+   synchronisée), **Dossier** (le .txt du dépôt dans le Finder) et **Nouveau**.
+5. La transcription complète est déposée dans le **dépôt** (voir plus bas).
 6. **Un essai à jeter ?** La corbeille dans la pastille (deux appuis au même endroit) ou dans le panneau
-   supprime l'enregistrement : le .txt du dépotoir, le dossier (audio, exports) et l'entrée
+   supprime l'enregistrement : le .txt du dépôt, le dossier (audio, exports) et l'entrée
    d'historique. Pendant la transcription, la pastille affiche « Supprimé » puis se ferme, et
    le traitement s'arrête à la fin de l'étape en cours : pas de compte rendu LLM si la
-   suppression arrive avant son envoi, et jamais d'historique, d'exports, de dépotoir ni de
+   suppression arrive avant son envoi, et jamais d'historique, d'exports, de dépôt ni de
    webhook ; l'audio est effacé à ce moment-là. Un appel LLM déjà parti va à son terme : il ne
    peut pas être rappelé, sa réponse est jetée.
 
 **Deux réunions à la suite.** Pendant la transcription d'un enregistrement, Fn+Espace (ou le
 bouton « Nouvel enregistrement ») en démarre un autre tout de suite (un second Fn+Espace dans
 la seconde qui suit l'arrêt est pris pour un double appui et ne lance rien). Le précédent se termine en
-arrière-plan : notification et dépôt dans le dépotoir comme d'habitude, sans carillon tant que
+arrière-plan : notification et ajout au dépôt comme d'habitude, sans carillon tant que
 le nouvel enregistrement tourne. Le texte en direct du nouveau continue de s'afficher.
 
 **Micro muet.** Si le micro est coupé à l'ouverture, ou n'envoie plus rien pendant 3 s, la
@@ -198,16 +198,16 @@ live = true
 max_minutes = 240
 discreet = true          # pastille ; false = panneau complet dès le départ
 hide_from_capture = true # invisible dans Zoom, Meet, Teams… et les captures d'écran
-depot = "~/Documents/vocscript/depotoir"   # "" = pas de dépôt
+depot = "~/Documents/vocscript/Depot"   # "" = pas de dépôt
 ```
 
-### Dépotoir des transcripts (pour vos agents IA)
+### Dépôt des transcripts (pour vos agents IA)
 
 Chaque enregistrement dépose sa transcription complète dans un dossier commun, en texte brut,
 nommé d'après la date, l'heure et le sujet principal :
 
 ```
-~/Documents/vocscript/depotoir/
+~/Documents/vocscript/Depot/
 ├── LISEZMOI.md                                              format décrit pour les agents
 ├── 2026-11-08_09h05_point-hebdo-planning-recette.txt
 └── 2026-11-08_14h32_active-directory-bloodhound-kerberoasting.txt
@@ -239,6 +239,16 @@ Historique : vocscript history show 42
 - Un .txt visible est toujours complet : il est écrit sous un nom caché puis renommé d'un coup.
 - `vocscript record -t` dépose aussi ; `vocscript transcribe fichier.m4a --depot` y ajoute un
   enregistrement fait ailleurs (téléphone, dictaphone).
+
+**Skill pour vos agents IA.** Réglages > Enregistrement > *Skill pour vos agents IA* >
+**Installer** (ou `vocscript skill install`) écrit le skill `vocscript-depot` dans le dossier de
+skills de chaque agent présent (`~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills`). Il
+indique le chemin réel du dépôt, le format des fichiers, comment chercher, et deux règles :
+lecture seule, et rien n'est envoyé hors du Mac sans votre accord. Rien n'est installé sans ce
+clic ; `vocscript skill status` montre où il est, `vocscript skill uninstall` (ou la
+désinstallation de vocscript) le retire. Un skill du même nom que vous auriez écrit vous-même
+n'est jamais touché. Après un changement de dossier du dépôt, le bouton propose de le mettre à
+jour.
 
 ### Qui parle ? (diarisation, un seul micro)
 
@@ -284,7 +294,7 @@ corriger les voix**, ou directement `vocscript hub --transcript t13`. Lecture sy
 l'audio ; un clic sur le nom d'une ligne passe à la voix suivante, Maj+clic donne la même voix
 à toute une plage, les touches 1, 2… attribuent la voix de la ligne surlignée pendant l'écoute,
 le crayon renomme une voix partout (« Voix 1 » → « Alice »). Chaque correction est enregistrée seule
-dans l'historique, les exports du dossier de l'enregistrement et le .txt du dépotoir. Une ligne
+dans l'historique, les exports du dossier de l'enregistrement et le .txt du dépôt. Une ligne
 corrigée à la main (cochée) est gardée par `vocscript diarize`, et chaque groupe reprend le nom qu'il
 recouvre : relancer la diarisation ne défait pas les corrections. Un prénom reste une étiquette
 du transcript : aucune empreinte n'est gardée pour les autres voix.
@@ -292,7 +302,7 @@ du transcript : aucune empreinte n'est gardée pour les autres voix.
 ### Écoute continue
 
 Menu de la barre d'état › **Écoute continue** : le micro intégré reste ouvert. Chaque
-conversation est transcrite au fil de l'eau, puis déposée dans le dépotoir et l'historique
+conversation est transcrite au fil de l'eau, puis déposée dans le dépôt et l'historique
 quand le silence revient (3 min par défaut). **L'audio n'est jamais écrit sur le disque** : il
 vit en mémoire le temps d'être transcrit. Le choix du menu est gardé d'un lancement à l'autre.
 
@@ -305,7 +315,7 @@ vit en mémoire le temps d'être transcrit. Le choix du menu est gardé d'un lan
   dégradé). `input_device` pour un autre micro.
 - Une conversation de moins de `min_words` mots (télé de passage, bribes) n'est pas déposée ;
   au-delà de `max_minutes`, un nouveau fichier commence.
-- Dans le dépotoir : `Source : écoute continue · Microphone MacBook Pro`, sans lignes `Audio` ni
+- Dans le dépôt : `Source : écoute continue · Microphone MacBook Pro`, sans lignes `Audio` ni
   `Exports`. Aucune notification : le journal garde une ligne par dépôt (sujet, durée, nombre
   de mots), jamais le texte.
 - Quitter vocscript dépose d'abord la conversation en cours (45 s au plus).
@@ -320,7 +330,7 @@ summary = "resume"               # compte rendu par le LLM local, si activé
 ```sh
 vocscript listen                         # au premier plan, texte affiché, Ctrl+C dépose
 vocscript listen --file essai.wav        # même chaîne sur un fichier (sans micro ni haut-parleurs)
-vocscript listen --dry-run               # sans rien écrire (ni dépotoir ni historique)
+vocscript listen --dry-run               # sans rien écrire (ni dépôt ni historique)
 ```
 
 Mesure (29 s de parole, turbo, faisceau 5) : 3,5 s sur un M3 (Metal), de quoi suivre une
@@ -445,7 +455,7 @@ vocscript history transcripts -q kerberoasting
 vocscript history show 12 -f srt
 vocscript history redo 34 --profile email      # re-traite l'audio conservé d'une dictée
 vocscript history stats                        # volume, latence p50/p95
-vocscript history delete t12 --files           # + le .txt du dépotoir et le dossier audio/exports
+vocscript history delete t12 --files           # + le .txt du dépôt et le dossier audio/exports
 ```
 
 Conservation : `history.retention_days`, `history.audio_retention_days` (audio des dictées
@@ -545,7 +555,7 @@ effet sur la précision qui varie selon l'extrait. Comparez sur votre voix avec 
 | `audio/` | décodage (symphonia, repli ffmpeg), rééchantillonneur polyphase en flux, capture cpal, WAV |
 | `asr/` | moteur whisper.cpp, VAD Silero avec remise à l'échelle des horodatages, catalogue de modèles |
 | `text/` | nettoyage, dictionnaire, client LLM, sujet principal (`topic.rs`), WER/CER |
-| `depot.rs` | dépotoir : nom `AAAA-MM-JJ_HHhMM_sujet.txt`, en-tête, écriture atomique |
+| `depot.rs` | dépôt : nom `AAAA-MM-JJ_HHhMM_sujet.txt`, en-tête, écriture atomique |
 | `listen.rs` | écoute continue : tri de la parole, fenêtres, conversations |
 | `dictate/` | démon : touche Fn (CGEventTap), raccourcis, bulle d'état, panneau d'enregistrement (NSPanel + WebView), barre des menus, insertion |
 | `pipeline.rs` | chaîne fichier : découpe, canaux, segments, webhooks, URL |
@@ -558,7 +568,7 @@ Note technique : whisper.cpp n'applique son VAD intégré que dans `whisper_full
 transcrit les seules zones de parole et remet les horodatages à l'échelle du fichier d'origine.
 
 Tests : `cargo test` (automate de la touche Fn, file de reconnaissance, mesures du micro,
-nettoyage, dictionnaire, WER, exports, rééchantillonnage, garde réseau, sujet principal, dépotoir).
+nettoyage, dictionnaire, WER, exports, rééchantillonnage, garde réseau, sujet principal, dépôt).
 Licence : MIT (voir [LICENSE](../LICENSE)).
 `VOCSCRIPT_HOME` isole configuration, modèles et historique (tests, profils multiples).
 `VOCSCRIPT_DEBUG=1` affiche les journaux de whisper.cpp.

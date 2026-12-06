@@ -1,7 +1,7 @@
 //! Écoute continue. Le micro reste ouvert ; la parole est repérée sur le Mac (seuil d'énergie
 //! adaptatif, puis Silero VAD), recollée en fenêtres de 28 s au plus et transcrite sur ce Mac.
 //! Une conversation se clôt après `gap_minutes` de silence : sa transcription part dans le
-//! dépotoir et l'historique.
+//! dépôt et l'historique.
 //!
 //! L'audio ne touche jamais le disque : il vit en mémoire le temps d'être transcrit.
 //! Les journaux ne contiennent jamais le texte (seulement sujet, durée, nombre de mots).
@@ -60,7 +60,7 @@ pub struct ListenArgs {
     /// Micro (remplace [listen] input_device).
     #[arg(long)]
     pub mic: Option<String>,
-    /// N'écrit rien (ni dépotoir ni historique) : affiche seulement.
+    /// N'écrit rien (ni dépôt ni historique) : affiche seulement.
     #[arg(long)]
     pub dry_run: bool,
 }
@@ -725,7 +725,7 @@ fn deposit(
     let path = match crate::depot::write(cfg, &t, &subject, &started, None, None) {
         Ok(p) => p,
         Err(e) => {
-            sink(Event::Warning(format!("dépotoir : {e:#}")));
+            sink(Event::Warning(format!("dépôt : {e:#}")));
             None
         }
     };

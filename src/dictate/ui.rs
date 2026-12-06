@@ -854,7 +854,7 @@ function setMode(m, title, plab) {
     buttons([['Copier', 'copy'], ['Ouvrir', 'open'], ['Dossier', 'folder'], ['Nouveau', 'new', 'primary']]);
     const d = document.createElement('button'); d.className = 'b icon'; d.title = 'Supprimer cet enregistrement (essai)';
     d.innerHTML = ICON_TRASH; d.onclick = () => action('ask-delete'); bar.insertBefore(d, bar.children[1]);
-  } else if (m === 'deleted') { buttons([]); $('hint').textContent = 'Audio, transcription et fichier du dépotoir supprimés.'; }
+  } else if (m === 'deleted') { buttons([]); $('hint').textContent = 'Audio, transcription et fichier du dépôt supprimés.'; }
   else if (m === 'error') { buttons([['Dossier', 'folder'], ['Fermer', 'close', 'primary']]); }
   if (pillWasAsking) pillAsk(true);
   if (cardWasAsking) card.classList.add('asking');
@@ -868,7 +868,7 @@ function showTab(t) {
   body.scrollTop = 0;
 }
 function action(cmd) {
-  if (cmd === 'ask-delete') ask('Supprimer audio, texte et dépotoir ?', 'Garder', 'delete');
+  if (cmd === 'ask-delete') ask('Supprimer audio, texte et dépôt ?', 'Garder', 'delete');
   else if (cmd === 'copy') send('copy', { text: tab === 'sum' && result && result.summary ? result.summary : (result ? result.text : '') });
   else send(cmd);
 }
