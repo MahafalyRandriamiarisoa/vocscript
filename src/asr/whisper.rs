@@ -21,8 +21,21 @@ pub struct Engine {
     /// horodatage des mots par alignement DTW (plus précis, sans flash attention)
     dtw: bool,
     /// État de calcul gardé d'une transcription à l'autre : sa création (tampons, mémoire Metal)
-    /// coûtait à chaque dictée. Pris s'il est libre, sinon un état neuf (appels simultanés).
-    spare: Mutex<Option<whisper_rs::WhisperState>>,
+    /// coûtait à chaque dictée. Repris seulement pour les mêmes réglages (voir [`StateKey`]),
+    /// sinon un état neuf ; pris s'il est libre, sinon un état neuf (appels simultanés).
+    spare: Mutex<Option<(StateKey, whisper_rs::WhisperState)>>,
+}
+
+/// Réglages pour lesquels un état whisper gardé peut resservir. Un état repris avec une autre
+/// taille d'encodeur (`audio_ctx`, qui suit la durée de la prise quand `fast_encoder` est actif)
+/// sortait du charabia multilingue (« ou haveock J've got a », « Don לק ») : 28 % de mots faux au
+/// banc contre 1,9 % avec un état neuf, le 08/12. Même taille d'encodeur : aucun écart.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct StateKey {
+    /// 0 = encodeur complet (30 s)
+    audio_ctx: i32,
+    beam_size: u32,
+    token_timestamps: bool,
 }
 
 /// Têtes d'alignement DTW connues pour ce modèle (d'après son nom).
@@ -239,12 +252,6 @@ impl Engine {
                 stopped_at: None,
             });
         }
-        let reuse = std::env::var_os("VOCSCRIPT_NO_STATE_REUSE").is_none();
-        let cached = if reuse { self.spare.try_lock().ok().and_then(|mut g| g.take()) } else { None };
-        let mut state = match cached {
-            Some(s) => s,
-            None => self.ctx.create_state().context("création de l'état whisper")?,
-        };
         let strategy = if opts.beam_size > 1 {
             SamplingStrategy::BeamSearch { beam_size: opts.beam_size as i32, patience: -1.0 }
         } else {
@@ -303,14 +310,32 @@ impl Engine {
             audio = &owned;
             vad_map = Some(VadMap { pieces });
         }
+        let mut audio_ctx = 0;
         if opts.adaptive_audio_ctx && audio.len() < super::super::audio::SAMPLE_RATE as usize * 28 {
             // 1500 trames = 30 s ; marge de 2 s, arrondi à 64 trames, minimum 384 (7,7 s).
             // Gain mesuré (M3, turbo q5_0, prises de 4-10 s) : latence divisée par 2 à 3.
             let min_ctx: f64 = 384.0;
             let secs = audio.len() as f64 / sr + 2.0;
-            let ctx = (((secs * 50.0) / 64.0).ceil() * 64.0).clamp(min_ctx, 1500.0) as i32;
-            params.set_audio_ctx(ctx);
+            audio_ctx = (((secs * 50.0) / 64.0).ceil() * 64.0).clamp(min_ctx, 1500.0) as i32;
+            params.set_audio_ctx(audio_ctx);
         }
+        let key = StateKey { audio_ctx, beam_size: opts.beam_size, token_timestamps: want_tokens };
+        let reuse = std::env::var_os("VOCSCRIPT_NO_STATE_REUSE").is_none();
+        let cached = if reuse {
+            self.spare.try_lock().ok().and_then(|mut g| match g.take() {
+                Some((k, s)) if k == key => Some(s),
+                other => {
+                    *g = other; // autres réglages : l'état reste en réserve, on en crée un neuf
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        let mut state = match cached {
+            Some(s) => s,
+            None => self.ctx.create_state().context("création de l'état whisper")?,
+        };
         if let Some(cb) = hooks.progress {
             let mut cb = cb;
             params.set_progress_callback_safe(move |p: i32| cb(p));
@@ -414,11 +439,8 @@ impl Engine {
         }
         let language = whisper_rs::get_lang_str(state.full_lang_id_from_state()).map(|s| s.to_string()).unwrap_or(lang);
         let stopped_at = stop_raw.map(|t| vad_map.as_ref().map_or(t, |m| m.map(t)));
-        if reuse
-            && let Ok(mut g) = self.spare.try_lock()
-            && g.is_none()
-        {
-            *g = Some(state);
+        if reuse && let Ok(mut g) = self.spare.try_lock() {
+            *g = Some((key, state)); // le plus récent : la prochaine prise lui ressemble souvent
         }
         Ok(AsrOutput { segments, language, stopped_at })
     }
