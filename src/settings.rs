@@ -30,6 +30,8 @@ const KEYS: &[(&str, Kind, bool)] = &[
     ("general.model", Kind::Model, false),
     ("general.use_gpu", Kind::Bool, false),
     ("general.local_only", Kind::Bool, false),
+    // relu par le démon avant chaque recherche : s'applique sans relance
+    ("general.check_updates", Kind::Bool, true),
     ("general.vad", Kind::Bool, false),
     (
         "dictation.trigger_key",

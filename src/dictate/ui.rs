@@ -120,6 +120,12 @@ impl Hud {
         }
     }
 
+    /// Approche de la durée maximale d'une dictée (voir `hud_native::NativeHud::limit`) :
+    /// part restante de la fenêtre d'alerte (1 → 0) et dernières secondes ; `None` : rien.
+    pub fn limit(&mut self, v: Option<(f64, bool)>) {
+        self.inner.limit(v);
+    }
+
     /// Animation (point qui pulse, vague de transcription) ; à appeler aux minuteries.
     pub fn tick(&mut self) {
         if self.visible {
@@ -132,6 +138,7 @@ impl Hud {
     }
 
     pub fn hide(&mut self) {
+        self.inner.limit(None);
         if self.visible {
             self.panel.hide();
             self.visible = false;
@@ -297,6 +304,9 @@ impl Hud {
     }
 
     pub fn tick(&mut self) {}
+
+    /// Bulle web : pas de jauge, le texte du décompte suffit.
+    pub fn limit(&mut self, _v: Option<(f64, bool)>) {}
 
     pub fn animating(&self) -> bool {
         false

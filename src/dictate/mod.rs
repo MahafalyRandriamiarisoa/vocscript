@@ -74,6 +74,17 @@ pub(crate) fn dictation_model(cfg: &Config, override_: Option<&str>) -> String {
     })
 }
 
+/// Au-delà de cette durée (plus d'une fenêtre Whisper de 30 s), la prise passe par le VAD Silero
+/// avant Whisper, comme un fichier : seules les zones de parole sont transcrites. Sans lui, une
+/// longue dictée entrecoupée de pauses (relecture à l'écran) perdait des passages entiers. Les
+/// prises plus courtes gardent le chemin mesuré par le banc (encodeur réduit, sans VAD).
+const LONG_TAKE_VAD_S: f64 = 30.0;
+
+/// Seuil du VAD pour ces longues prises, plus bas que celui des fichiers : il ne s'agit que de
+/// retirer les longs silences, pas de trier la parole. Au seuil des fichiers (0,5), une phrase
+/// dite 7 dB plus bas que le reste sautait.
+const DICTATION_VAD_THRESHOLD: f32 = 0.3;
+
 /// Reconnaissance d'une prise de dictée (16 kHz) : silence rogné, gain, Whisper.
 pub fn transcribe_take(
     engine: &Engine,
@@ -112,18 +123,47 @@ pub(crate) fn transcribe_take_with(
     let Some(take) = prepare_take(samples16) else { return Ok((String::new(), String::new())) };
     let p = cfg.profile(profile);
     let lang = if p.language.is_empty() { cfg.general.language.clone() } else { p.language.clone() };
-    let opts = AsrOptions {
+    let long = take.len() as f64 / SAMPLE_RATE as f64 > LONG_TAKE_VAD_S;
+    // VOCSCRIPT_DICT_VAD=0|1 (caché) : force le chemin sans / avec VAD, pour comparer.
+    let vad = match std::env::var("VOCSCRIPT_DICT_VAD").as_deref() {
+        Ok("0") => false,
+        Ok("1") => true,
+        _ => long && cfg.general.vad,
+    };
+    let mut opts = AsrOptions {
         language: Config::language_opt(&lang),
         translate: p.translate,
         prompt: text::dictionary::whisper_prompt(dict, ""),
         threads: cfg.threads(),
-        vad: false,
+        vad: vad && engine.has_vad(),
         beam_size: 0,
         drop_annotations: true,
         adaptive_audio_ctx: cfg.dictation.fast_encoder,
+        // VOCSCRIPT_DICT_VAD_SEUIL (caché) : autre seuil, pour comparer.
+        vad_threshold: std::env::var("VOCSCRIPT_DICT_VAD_SEUIL")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(DICTATION_VAD_THRESHOLD),
         ..Default::default()
     };
-    let out = engine.transcribe(&take, &opts, hooks)?;
+    let mut out = engine.transcribe(&take, &opts, hooks)?;
+    if opts.vad && out.segments.is_empty() {
+        // Le VAD n'a rien gardé d'une prise où le contrôle de voix a entendu quelque chose :
+        // le chemin sans VAD plutôt que rien.
+        opts.vad = false;
+        out = engine.transcribe(&take, &opts, Hooks::default())?;
+    }
+    if std::env::var_os("VOCSCRIPT_DEBUG_SEGS").is_some() {
+        for s in &out.segments {
+            eprintln!(
+                "seg {:8.2} {:8.2} nsp {:.3} mots {}",
+                s.start,
+                s.end,
+                s.no_speech_prob,
+                s.text.split_whitespace().count()
+            );
+        }
+    }
     let raw = out.segments.iter().map(|s| s.text.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
     Ok((raw, out.language))
 }

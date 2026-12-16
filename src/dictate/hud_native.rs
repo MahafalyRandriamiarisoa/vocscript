@@ -22,6 +22,13 @@ const BARS: usize = 11;
 const BAR_W: f64 = 3.0;
 const BAR_GAP: f64 = 3.0;
 const BARS_MAX_H: f64 = 22.0;
+/// Jauge du temps restant avant l'arrêt automatique : fine barre au bas de la pastille, dans sa
+/// partie droite (hors des arrondis).
+const GAUGE_H: f64 = 3.0;
+const GAUGE_Y: f64 = 3.0;
+const GAUGE_INSET: f64 = PILL_H / 2.0;
+const ORANGE: (f64, f64, f64) = (1.0, 0.624, 0.039);
+const RED: (f64, f64, f64) = (1.0, 0.271, 0.227);
 
 /// Ce qu'affiche la bulle pour un mode : couleur du point, barres visibles, texte en couleur
 /// pleine, point qui pulse.
@@ -41,11 +48,31 @@ pub(crate) fn look(mode: &str, dark: bool) -> Look {
         "busy" => l((1.0, 0.839, 0.039), true, false, false, true),
         "command" => l((0.392, 0.824, 1.0), true, false, true, false),
         "ok" => l((0.188, 0.820, 0.345), false, false, false, false),
-        "warn" => l((1.0, 0.624, 0.039), false, true, false, false),
+        "warn" => l(ORANGE, false, true, false, false),
         "hint" => l(muted, false, false, false, false),
         // "hold", "free" : prise en cours
-        _ => l((1.0, 0.271, 0.227), true, false, true, false),
+        _ => l(RED, true, false, true, false),
     }
+}
+
+/// Modes d'une prise en cours, qui gardent l'alerte de fin (jauge) ; les autres l'effacent.
+pub(crate) fn keeps_limit(mode: &str) -> bool {
+    matches!(mode, "hold" | "free" | "command" | "warn")
+}
+
+/// Couleurs de la pastille : fond, texte plein, texte atténué.
+fn palette(dark: bool) -> (Retained<NSColor>, Retained<NSColor>, Retained<NSColor>) {
+    if dark {
+        (rgba(0.094, 0.094, 0.106, 0.92), rgba(0.957, 0.957, 0.961, 1.0), rgba(0.957, 0.957, 0.961, 0.72))
+    } else {
+        (rgba(0.98, 0.98, 0.98, 0.95), rgba(0.094, 0.094, 0.106, 1.0), rgba(0.094, 0.094, 0.106, 0.62))
+    }
+}
+
+/// Largeur de la partie restante de la jauge (rail de largeur `w`) : jamais moins qu'un point
+/// arrondi, pour qu'elle reste visible jusqu'à la fin.
+pub(crate) fn gauge_width(w: f64, left: f64) -> f64 {
+    (w * left.clamp(0.0, 1.0)).round().clamp(GAUGE_H.min(w), w.max(0.0))
 }
 
 /// Hauteur de la barre `i` pour un niveau lissé `smooth` (0..1) à l'image `t` (même forme que
@@ -66,6 +93,14 @@ pub struct NativeHud {
     dot: Retained<NSBox>,
     bars: Vec<Retained<NSBox>>,
     label: Retained<NSTextField>,
+    /// Jauge de fin : rail et partie restante.
+    track: Retained<NSBox>,
+    gauge: Retained<NSBox>,
+    /// Approche de la limite de durée : part restante de la fenêtre d'alerte (1 → 0), et
+    /// dernières secondes (rouge).
+    limit: Option<(f64, bool)>,
+    mode: String,
+    pill_w: f64,
     look: Look,
     dark: bool,
     smooth: f32,
@@ -107,6 +142,12 @@ impl NativeHud {
             pill.addSubview(v);
         }
         pill.addSubview(&label);
+        let track = custom_box(mtm, GAUGE_H / 2.0);
+        let gauge = custom_box(mtm, GAUGE_H / 2.0);
+        for g in [&track, &gauge] {
+            g.setHidden(true);
+            pill.addSubview(g);
+        }
         // L'ombre de la fenêtre suit la forme dessinée (pastille arrondie), pas le rectangle.
         panel.setHasShadow(true);
         Some(Self {
@@ -116,6 +157,11 @@ impl NativeHud {
             dot,
             bars,
             label,
+            track,
+            gauge,
+            limit: None,
+            mode: String::new(),
+            pill_w: 0.0,
             look: look("hint", true),
             dark: true,
             smooth: 0.0,
@@ -134,12 +180,15 @@ impl NativeHud {
     pub fn state(&mut self, mode: &str, label: &str) {
         self.dark = self.is_dark();
         self.look = look(mode, self.dark);
-        self.since = Instant::now();
-        let (bg, fg, muted) = if self.dark {
-            (rgba(0.094, 0.094, 0.106, 0.92), rgba(0.957, 0.957, 0.961, 1.0), rgba(0.957, 0.957, 0.961, 0.72))
-        } else {
-            (rgba(0.98, 0.98, 0.98, 0.95), rgba(0.094, 0.094, 0.106, 1.0), rgba(0.094, 0.094, 0.106, 0.62))
-        };
+        // Même mode avec un autre texte (décompte qui avance) : le point pulse sans à-coup.
+        if mode != self.mode {
+            self.since = Instant::now();
+            self.mode = mode.to_string();
+        }
+        if !keeps_limit(mode) {
+            self.limit = None;
+        }
+        let (bg, fg, _) = palette(self.dark);
         self.pill.setFillColor(&bg);
         let (r, g, b) = self.look.dot;
         self.dot.setFillColor(&rgba(r, g, b, 1.0));
@@ -149,12 +198,59 @@ impl NativeHud {
             bar.setHidden(!self.look.bars);
         }
         self.label.setStringValue(&NSString::from_str(label));
-        self.label.setTextColor(Some(if self.look.strong_text { &fg } else { &muted }));
         if mode == "busy" || !self.look.bars {
             self.smooth = 0.0;
             self.heights = [3.0; BARS];
         }
         self.layout();
+        self.paint_limit();
+    }
+
+    /// Approche de la durée maximale d'une dictée : liseré et jauge orange qui se vide, rouges
+    /// (texte en couleur pleine) dans les dernières secondes. `left` : part restante de la
+    /// fenêtre d'alerte (1 → 0) ; `None` : pastille normale.
+    pub fn limit(&mut self, v: Option<(f64, bool)>) {
+        let v = v.map(|(left, urgent)| (left.clamp(0.0, 1.0), urgent));
+        if v == self.limit {
+            return;
+        }
+        let restyle = v.map(|l| l.1) != self.limit.map(|l| l.1);
+        self.limit = v;
+        if restyle {
+            self.paint_limit();
+        } else {
+            self.place_gauge();
+        }
+    }
+
+    fn paint_limit(&mut self) {
+        let (_, fg, muted) = palette(self.dark);
+        match self.limit {
+            Some((_, urgent)) => {
+                let (r, g, b) = if urgent { RED } else { ORANGE };
+                self.pill.setBorderColor(&rgba(r, g, b, 0.95));
+                self.pill.setBorderWidth(if urgent { 2.0 } else { 1.5 });
+                self.gauge.setFillColor(&rgba(r, g, b, 1.0));
+                self.track.setFillColor(&rgba(r, g, b, 0.25));
+            }
+            None => {
+                self.pill.setBorderColor(&rgba(0.5, 0.5, 0.5, 0.22));
+                self.pill.setBorderWidth(1.0);
+            }
+        }
+        self.track.setHidden(self.limit.is_none());
+        self.gauge.setHidden(self.limit.is_none());
+        let strong = self.look.strong_text || self.limit.is_some_and(|l| l.1);
+        self.label.setTextColor(Some(if strong { &fg } else { &muted }));
+        self.place_gauge();
+    }
+
+    fn place_gauge(&self) {
+        let Some((left, _)) = self.limit else { return };
+        let w = (self.pill_w - 2.0 * GAUGE_INSET).max(0.0);
+        self.track.setFrame(NSRect::new(NSPoint::new(GAUGE_INSET, GAUGE_Y), NSSize::new(w, GAUGE_H)));
+        let filled = gauge_width(w, left);
+        self.gauge.setFrame(NSRect::new(NSPoint::new(GAUGE_INSET, GAUGE_Y), NSSize::new(filled, GAUGE_H)));
     }
 
     fn layout(&mut self) {
@@ -163,6 +259,7 @@ impl NativeHud {
         let fixed = 12.0 + 8.0 + 10.0 + bars_w + 14.0;
         let label_w = text.width.ceil().min(W - 10.0 - fixed).max(0.0);
         let pill_w = fixed + label_w;
+        self.pill_w = pill_w;
         self.pill.setFrame(NSRect::new(
             NSPoint::new(((W - pill_w) / 2.0).round(), (H - PILL_H) / 2.0),
             NSSize::new(pill_w, PILL_H),
@@ -174,6 +271,7 @@ impl NativeHud {
         let x = 12.0 + 8.0 + 10.0 + bars_w;
         let th = text.height.ceil();
         self.label.setFrame(NSRect::new(NSPoint::new(x, (mid - th / 2.0).round()), NSSize::new(label_w, th)));
+        self.place_gauge();
         self.panel.invalidateShadow();
     }
 
@@ -231,6 +329,18 @@ mod tests {
         assert!(!look("warn", false).bars && look("warn", false).strong_text);
         assert!(!look("ok", true).bars && !look("hint", true).bars);
         assert_ne!(look("command", true).dot, look("hold", true).dot);
+        // la jauge de fin reste pendant la prise (micro muet compris), pas au-delà
+        assert!(["hold", "free", "command", "warn"].iter().all(|m| keeps_limit(m)));
+        assert!(["busy", "ok", "hint"].iter().all(|m| !keeps_limit(m)));
+    }
+
+    #[test]
+    fn gauge_shrinks_but_stays_visible() {
+        assert_eq!(gauge_width(200.0, 1.0), 200.0);
+        assert_eq!(gauge_width(200.0, 0.5), 100.0);
+        assert_eq!(gauge_width(200.0, 0.0), GAUGE_H, "un point jusqu'à la fin");
+        assert_eq!(gauge_width(200.0, 7.0), 200.0);
+        assert_eq!(gauge_width(0.0, 0.5), 0.0);
     }
 
     #[test]

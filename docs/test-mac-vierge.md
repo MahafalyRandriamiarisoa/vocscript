@@ -37,7 +37,10 @@ Compter 15 minutes. Cocher chaque ligne ; noter ce qui diffère.
 
 ## 5. Mise à jour (après la publication d'une 2e version)
 
+- [ ] Le lendemain de l'installation (première recherche automatique) : notification « vocscript — mise à jour disponible », une seule fois ; l'icône de la barre des menus propose « Installer la version … » et À propos montre « Installer » sans rien chercher.
+- [ ] Réglages > Confidentialité > « Rechercher les mises à jour » coupé : plus aucune recherche automatique (journal : plus de ligne « mises à jour : »).
 - [ ] À propos > Rechercher les mises à jour → « Installer » → vocscript se relance en nouvelle version.
+- [ ] Écoute continue activée et conversation en cours : « Installer » → la relance attend le dépôt de la conversation (bannière dans À propos, journal « relance différée »), puis vocscript se relance.
 - [ ] **Les autorisations micro et Accessibilité sont conservées** (pas de nouvelle demande).
 
 ## 6. Désinstallation

@@ -107,7 +107,13 @@ pub struct AsrOptions {
     /// Prises courtes (< 30 s) : contexte audio de l'encodeur réduit à la durée réelle
     /// (latence divisée sur la dictée).
     pub adaptive_audio_ctx: bool,
+    /// Seuil de probabilité de parole du VAD Silero : `VAD_THRESHOLD` pour les fichiers ; plus
+    /// bas, la parole faible (voix basse, micro plus loin) est gardée.
+    pub vad_threshold: f32,
 }
+
+/// Seuil du VAD Silero des fichiers, des réunions et de l'écoute continue.
+pub const VAD_THRESHOLD: f32 = 0.5;
 
 impl Default for AsrOptions {
     fn default() -> Self {
@@ -122,6 +128,7 @@ impl Default for AsrOptions {
             beam_size: 5,
             drop_annotations: false,
             adaptive_audio_ctx: false,
+            vad_threshold: VAD_THRESHOLD,
         }
     }
 }

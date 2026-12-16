@@ -69,14 +69,20 @@ async fn skill_post(Json(r): Json<SkillReq>) -> Response {
     }
 }
 
-// --- mises à jour (à la demande seulement) ------------------------------------------
+// --- mises à jour (bouton ; la recherche quotidienne est faite par le démon) ---------------
 
 async fn update_check() -> Response {
     match tokio::task::spawn_blocking(crate::update::latest).await {
         Ok(Ok(l)) => {
             let cur = env!("CARGO_PKG_VERSION");
-            Json(json!({ "current": cur, "latest": l.version, "newer": crate::update::newer(&l.version, cur) }))
-                .into_response()
+            Json(json!({
+                "current": cur,
+                "latest": l.version,
+                "newer": crate::update::newer(&l.version, cur),
+                // déjà installée par ce processus : elle s'ouvrira à la relance
+                "installed": crate::update::installed(),
+            }))
+            .into_response()
         }
         Ok(Err(e)) => err(StatusCode::BAD_GATEWAY, format!("{e:#}")),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -85,6 +91,9 @@ async fn update_check() -> Response {
 
 async fn update_install() -> Response {
     let r = tokio::task::spawn_blocking(|| -> anyhow::Result<String> {
+        if let Some(v) = crate::update::installed() {
+            anyhow::bail!("version {v} déjà installée : elle s'ouvrira à la relance de vocscript");
+        }
         let l = crate::update::latest()?;
         if !crate::update::newer(&l.version, env!("CARGO_PKG_VERSION")) {
             anyhow::bail!("déjà à jour");

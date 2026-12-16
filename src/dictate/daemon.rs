@@ -57,6 +57,13 @@ const MIC_SILENT_AFTER: Duration = Duration::from_millis(1500);
 /// Micro toujours pas ouvert après ce délai : la bulle dit « Ouverture du micro… » (sous ce
 /// délai, l'ouverture d'un casque Bluetooth, ~0,4 s, ne fait pas clignoter la bulle).
 const MIC_OPENING_AFTER: Duration = Duration::from_millis(600);
+/// Fin d'une dictée annoncée avant sa durée maximale : sans cela, la prise s'arrêtait en silence
+/// et la suite était dictée dans le vide (09/12 : 50 s et 88 s perdues après deux coupures à
+/// 10 min). Pendant la fenêtre d'alerte (un quart de la limite, de 30 s à 2 min), la bulle prend
+/// un liseré et une jauge orange qui se vide, avec le temps restant ; dans les 30 dernières
+/// secondes, tout passe au rouge et la bulle compte les secondes. Un son à chaque étape.
+const LIMIT_WARN_BEFORE: Duration = Duration::from_secs(30);
+const LIMIT_WINDOW_MAX: Duration = Duration::from_secs(120);
 /// Second Fn+Espace dans ce délai après la fin d'un enregistrement : double appui (ou Mac lent),
 /// pas une demande de nouvel enregistrement.
 const REC_RESTART_GUARD: Duration = Duration::from_millis(1000);
@@ -215,6 +222,8 @@ enum UserEvent {
     },
     /// Écoute continue (texte jamais journalisé).
     Listen(ListenEvent),
+    /// Recherche automatique des mises à jour : dernière version publiée, ou motif de l'échec.
+    UpdateChecked(Result<String, String>),
 }
 
 // ---------------------------------------------------------------------------
@@ -1381,6 +1390,8 @@ struct Tray {
     copy_last_id: MenuId,
     open_main_id: MenuId,
     settings_id: MenuId,
+    /// « Rechercher les mises à jour… », renommé quand une nouvelle version est trouvée.
+    updates: MenuItem,
     quit_id: MenuId,
 }
 
@@ -1422,9 +1433,11 @@ fn build_tray(
     let last = MenuItem::new("Copier la dernière dictée", false, None);
     let open_main = MenuItem::new("Ouvrir vocscript…", true, None);
     let settings = MenuItem::new("Réglages…", true, None);
+    let updates = MenuItem::new("Rechercher les mises à jour…", true, None);
     let quit = MenuItem::new("Quitter vocscript", true, None);
     menu.append(&open_main)?;
     menu.append(&settings)?;
+    menu.append(&updates)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&sub)?;
     menu.append(&last)?;
@@ -1451,6 +1464,7 @@ fn build_tray(
         copy_last_id: last.id().clone(),
         open_main_id: open_main.id().clone(),
         settings_id: settings.id().clone(),
+        updates,
         quit_id: quit.id().clone(),
         glyph,
         icon,
@@ -1486,6 +1500,34 @@ fn log_key_lag(what: &str, at: Instant) {
     let lag = Instant::now().saturating_duration_since(at);
     if lag >= KEY_LAG_LOG {
         eprintln!("Fn : {what} traité avec {} ms de retard", lag.as_millis());
+    }
+}
+
+/// Durée maximale d'une dictée telle qu'on la dit (« 10 min », « 1 min 30 s », « 45 s »).
+/// Même plancher de 5 s que le fil audio.
+/// Essai caché : VOCSCRIPT_TEST_MIC_OK=1 ne signale jamais le micro muet (démon de test sur une
+/// entrée silencieuse, pour voir la bulle telle qu'en dictée réelle).
+fn test_mic_ok() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VOCSCRIPT_TEST_MIC_OK").is_some())
+}
+
+/// Fenêtre d'alerte avant la limite `max` (voir `LIMIT_WARN_BEFORE`) : aucune sous une minute.
+fn limit_window(max: Duration) -> Option<Duration> {
+    (max >= LIMIT_WARN_BEFORE * 2).then(|| (max / 4).clamp(LIMIT_WARN_BEFORE, LIMIT_WINDOW_MAX))
+}
+
+/// Temps restant dans la bulle : « 1:45 », puis « 25 s » dans les dernières secondes.
+fn left_label(secs: u64) -> String {
+    if secs > LIMIT_WARN_BEFORE.as_secs() { format!("{}:{:02}", secs / 60, secs % 60) } else { format!("{secs} s") }
+}
+
+fn limit_label(max_duration_s: u64) -> String {
+    let s = max_duration_s.max(5);
+    match (s / 60, s % 60) {
+        (0, r) => format!("{r} s"),
+        (m, 0) => format!("{m} min"),
+        (m, r) => format!("{m} min {r} s"),
     }
 }
 
@@ -1559,6 +1601,8 @@ struct Daemon {
     mic_warned: bool,
     /// « Ouverture du micro… » affiché pour la prise en cours.
     mic_opening: bool,
+    /// Décompte affiché avant la durée maximale de la prise en cours (secondes restantes).
+    limit_left: Option<u64>,
     /// Enregistrements arrêtés dont le traitement n'est pas fini (transcription, compte rendu).
     rec_finishing: Vec<u64>,
     /// Instant du dernier arrêt d'enregistrement demandé (garde contre un double appui).
@@ -1581,6 +1625,13 @@ struct Daemon {
     /// Relance demandée (autorisation accordée, réglage) : faite dès que vocscript est au repos.
     /// Contient la page à rouvrir dans la fenêtre principale.
     relaunch: Option<String>,
+    /// Relance différée par une conversation écoutée : déjà dit dans le journal.
+    relaunch_wait_logged: bool,
+    /// Recherche automatique des mises à jour : prochaine échéance (secondes Unix), recherche en
+    /// cours, version plus récente trouvée.
+    update_next: u64,
+    update_checking: bool,
+    update_available: Option<String>,
     /// Prochain envoi de l'état à la fenêtre principale (autorisations accordées entre-temps).
     main_poll: Option<Instant>,
     /// Page affichée dans la fenêtre principale (rouverte après une relance).
@@ -1654,6 +1705,9 @@ impl Daemon {
         if listening {
             self.listen_start();
         }
+        let now = crate::update::unix_now();
+        let next = crate::update::auto_state(now).next_at;
+        self.update_next = crate::update::first_check(next, now, crate::update::first_delay_s());
         let marker = crate::config::base_dir().join("open-on-start");
         if let Ok(page) = std::fs::read_to_string(&marker) {
             let _ = std::fs::remove_file(&marker);
@@ -1708,7 +1762,14 @@ impl Daemon {
         let sink: crate::listen::Sink = Arc::new(move |e| {
             let _ = lock(&p).send_event(UserEvent::Listen(e));
         });
-        let h = crate::listen::spawn(self.cfg.clone(), Default::default(), sink);
+        // Essai caché : VOCSCRIPT_TEST_LISTEN_FILE=f.wav écoute ce fichier à vitesse réelle au lieu
+        // du micro (démon de test isolé).
+        let args = crate::listen::ListenArgs {
+            file: std::env::var_os("VOCSCRIPT_TEST_LISTEN_FILE").map(PathBuf::from),
+            realtime: true,
+            ..Default::default()
+        };
+        let h = crate::listen::spawn(self.cfg.clone(), args, sink);
         self.listen = Some(h);
         self.listen_sync();
         if let Some(t) = &self.tray {
@@ -1790,6 +1851,10 @@ impl Daemon {
         self.mic.begin("", false);
         self.mic_warned = false;
         self.mic_opening = false;
+        self.limit_left = None;
+        if let Some(h) = &mut self.hud {
+            h.limit(None);
+        }
         let _ = self.audio_tx.send(AudioCmd::Start(kind, app));
         let latched = trigger == Trigger::Hotkey && self.cfg.dictation.mode == "toggle";
         self.state = RecState::Recording { kind, trigger, pressed_at: Instant::now(), latched, confirmed: false };
@@ -1817,6 +1882,12 @@ impl Daemon {
             (_, true) => ("free", format!("Mains libres · {stop_key} pour terminer")),
             (_, false) if trigger == Trigger::Key => ("hold", format!("Relâchez {stop_key} pour insérer")),
             (_, false) => ("hold", "Relâchez pour insérer".to_string()),
+        };
+        let label = match self.limit_left {
+            Some(s) => {
+                format!("Arrêt dans {} · limite de {}", left_label(s), limit_label(self.cfg.dictation.max_duration_s))
+            }
+            None => label,
         };
         if let Some(h) = &mut self.hud {
             if self.mic_opening {
@@ -1889,7 +1960,8 @@ impl Daemon {
             self.hud_refresh(elwt);
         }
         let muted = self.mic.muted();
-        let silent = self.mic.peak() < DIGITAL_SILENCE && (muted || opened.elapsed() >= MIC_SILENT_AFTER);
+        let silent =
+            self.mic.peak() < DIGITAL_SILENCE && (muted || opened.elapsed() >= MIC_SILENT_AFTER) && !test_mic_ok();
         if silent == self.mic_warned {
             return;
         }
@@ -1905,6 +1977,44 @@ impl Daemon {
             }
         } else {
             eprintln!("micro : le son arrive de nouveau");
+            self.hud_refresh(elwt);
+        }
+    }
+
+    /// Approche de la durée maximale d'une dictée (voir `LIMIT_WARN_BEFORE`) : jauge de la bulle
+    /// mise à jour à chaque minuterie, texte à chaque seconde, un son discret à l'entrée dans la
+    /// fenêtre d'alerte et un autre au début des dernières secondes. La prise s'arrête seule à la
+    /// limite (fil audio).
+    fn limit_check(&mut self, elwt: &Target, started: Instant) {
+        let max = Duration::from_secs(self.cfg.dictation.max_duration_s.max(5));
+        let Some(window) = limit_window(max) else { return }; // limite très courte : pas d'alerte
+        let Some(left) = max.checked_sub(started.elapsed()) else { return };
+        if left > window {
+            return;
+        }
+        let secs = left.as_secs() + 1;
+        let urgent = secs <= LIMIT_WARN_BEFORE.as_secs();
+        if let Some(h) = &mut self.hud {
+            h.limit(Some((left.as_secs_f64() / window.as_secs_f64(), urgent)));
+        }
+        if self.limit_left == Some(secs) {
+            return;
+        }
+        let was_urgent = self.limit_left.is_some_and(|s| s <= LIMIT_WARN_BEFORE.as_secs());
+        if self.limit_left.is_none() {
+            eprintln!(
+                "dictée : arrêt automatique dans {} (limite de {})",
+                left_label(secs),
+                limit_label(self.cfg.dictation.max_duration_s)
+            );
+        }
+        if urgent && !was_urgent {
+            self.sound("Ping");
+        } else if self.limit_left.is_none() {
+            self.sound("Purr"); // distinct de « Tink » (début de prise)
+        }
+        self.limit_left = Some(secs);
+        if !self.mic_warned && !self.mic_opening {
             self.hud_refresh(elwt);
         }
     }
@@ -2061,6 +2171,10 @@ impl Daemon {
         if self.relaunch.is_some() {
             self.try_relaunch();
         }
+        // horloge murale : une veille du Mac compte dans le jour qui sépare deux recherches
+        if !self.update_checking && crate::update::unix_now() >= self.update_next {
+            self.update_check_start();
+        }
         if self.main_poll.is_some_and(|t| now >= t) {
             self.main_poll = self.main_win.as_ref().map(|_| now + MAIN_POLL);
             self.push_state();
@@ -2107,6 +2221,7 @@ impl Daemon {
         }
         if let RecState::Recording { confirmed: true, pressed_at, .. } = self.state {
             self.mic_check(elwt, pressed_at);
+            self.limit_check(elwt, pressed_at);
         }
         if now >= self.health_at {
             self.health(now);
@@ -2223,7 +2338,15 @@ impl Daemon {
     /// chaud). Faite dès que rien n'est en cours : ni prise, ni transcription, ni enregistrement.
     fn request_relaunch(&mut self, page: &str) {
         self.relaunch = Some(page.to_string());
+        if let (Some(v), Some(t)) = (crate::update::installed(), &self.tray) {
+            t.updates.set_text(format!("Version {v} installée : relance en attente"));
+        }
         self.try_relaunch();
+    }
+
+    /// Conversation écoutée pas encore déposée (parole, transcription ou dépôt en cours).
+    fn listen_busy(&self) -> bool {
+        self.listen.as_ref().is_some_and(|h| h.busy())
     }
 
     fn try_relaunch(&mut self) {
@@ -2232,10 +2355,19 @@ impl Daemon {
             && !self.busy
             && self.rec_finishing.is_empty()
             && matches!(self.rec_phase, RecPhase::Hidden | RecPhase::Done);
-        if !idle || self.quit {
+        // Conversation écoutée en cours : la relance attend son dépôt. L'arrêt de l'écoute la
+        // dépose aussi, mais pas au-delà de 45 s : un compte rendu lent la faisait perdre.
+        let listening = self.listen_busy();
+        if idle && listening && !self.quit && !self.relaunch_wait_logged {
+            self.relaunch_wait_logged = true;
+            eprintln!("relance différée : conversation écoutée en cours, relance après son dépôt");
+            self.push_state();
+        }
+        if !idle || listening || self.quit {
             return;
         }
         self.relaunch = None;
+        self.relaunch_wait_logged = false;
         // Page à rouvrir au prochain démarrage (lue puis effacée par `init`).
         let _ = std::fs::write(crate::config::base_dir().join("open-on-start"), &page);
         if std::env::var("XPC_SERVICE_NAME").as_deref() == Ok(crate::config::BUNDLE_ID) {
@@ -2255,6 +2387,72 @@ impl Daemon {
                 notify("vocscript", "relancez vocscript pour appliquer le changement");
             }
         }
+    }
+
+    // --- mises à jour (recherche automatique, une fois par jour) --------------
+
+    /// Lance la recherche dans un fil de fond. Le réglage est relu juste avant : le couper dans la
+    /// fenêtre s'applique sans relance.
+    fn update_check_start(&mut self) {
+        let now = crate::update::unix_now();
+        let on = Config::load().map(|c| c.general.check_updates).unwrap_or(self.cfg.general.check_updates);
+        if !on {
+            self.update_next = now + 3600;
+            return;
+        }
+        // échéance écrite avant la requête : un plantage ou une relance ne la refait pas aussitôt
+        let mut st = crate::update::auto_state(now);
+        st.next_at = now + crate::update::RETRY_S;
+        crate::update::save_auto_state(&st);
+        self.update_next = st.next_at;
+        self.update_checking = true;
+        let p = self.proxy.clone();
+        std::thread::spawn(move || {
+            let r = crate::update::auto_latest().map_err(|e| format!("{e:#}"));
+            let _ = p.send_event(UserEvent::UpdateChecked(r));
+        });
+    }
+
+    fn on_update_checked(&mut self, r: Result<String, String>) {
+        self.update_checking = false;
+        let latest = match r {
+            Ok(v) => v,
+            Err(e) => {
+                // l'échéance du nouvel essai est déjà écrite
+                eprintln!("mises à jour : recherche impossible ({e}), nouvel essai dans 3 h");
+                return;
+            }
+        };
+        let now = crate::update::unix_now();
+        let cur = env!("CARGO_PKG_VERSION");
+        let mut st = crate::update::auto_state(now);
+        st.next_at = now + crate::update::DAY_S;
+        self.update_next = st.next_at;
+        if !crate::update::newer(&latest, cur) {
+            eprintln!("mises à jour : vocscript est à jour ({cur})");
+            crate::update::save_auto_state(&st);
+            return;
+        }
+        let installed = crate::update::installed();
+        eprintln!("mises à jour : version {latest} disponible (installée : {cur})");
+        // une notification par version ; le menu, lui, la propose jusqu'à l'installation
+        if crate::update::to_notify(&latest, cur, &st.notified, installed.as_deref()) {
+            notify(
+                "vocscript — mise à jour disponible",
+                &format!(
+                    "Version {latest} (vous avez {cur}). Pour l'installer : icône vocscript de la barre des menus."
+                ),
+            );
+            st.notified = latest.clone();
+        }
+        crate::update::save_auto_state(&st);
+        if installed.as_deref() != Some(latest.as_str())
+            && let Some(t) = &self.tray
+        {
+            t.updates.set_text(format!("Installer la version {latest}…"));
+        }
+        self.update_available = Some(latest);
+        self.push_state();
     }
 
     // --- mode Enregistrement --------------------------------------------------
@@ -2518,6 +2716,7 @@ impl Daemon {
             UserEvent::Hotkey(e) => self.on_hotkey(elwt, e),
             UserEvent::Menu(m) => self.on_menu(elwt, m),
             UserEvent::Listen(e) => self.on_listen(e),
+            UserEvent::UpdateChecked(r) => self.on_update_checked(r),
             UserEvent::SetupNeeded => {
                 self.setup_needed = true;
                 self.refresh_status();
@@ -2647,12 +2846,22 @@ impl Daemon {
                 self.hud_warn(elwt, &format!("Modèle indisponible : {}", crate::truncate(&msg, 48)));
             }
             UserEvent::AutoStopped => {
-                eprintln!("prise arrêtée : durée maximale atteinte → transcription");
+                let limit = limit_label(self.cfg.dictation.max_duration_s);
+                eprintln!("prise arrêtée : durée maximale atteinte ({limit}) → transcription");
                 self.escape(false);
                 self.state = RecState::Idle;
                 self.fnk.reset();
+                self.limit_left = None;
+                // Sans alerte, la suite était dictée dans le vide : on croyait la prise en cours.
+                self.sound("Basso");
+                notify(
+                    "vocscript — dictée arrêtée",
+                    &format!(
+                        "Limite de {limit} atteinte : la suite n'est plus captée. Le texte dicté jusque-là arrive."
+                    ),
+                );
                 if let Some(h) = &mut self.hud {
-                    h.show(elwt, "busy", "Transcription…");
+                    h.show(elwt, "busy", &format!("Limite de {limit} atteinte · transcription…"));
                     self.hud_busy = true;
                 }
             }
@@ -2874,6 +3083,8 @@ impl Daemon {
             self.open_main(elwt, "");
         } else if m.id == t.settings_id {
             self.open_main(elwt, "reglages");
+        } else if m.id == *t.updates.id() {
+            self.open_main(elwt, "apropos/maj");
         } else if let Some((name, _)) = t.profiles.iter().find(|(_, item)| item.id() == &m.id) {
             let name = name.clone();
             *lock(&self.profile) = name.clone();
@@ -2952,12 +3163,14 @@ impl Daemon {
         if self.main_win.is_none() {
             return;
         }
+        let wait = self.relaunch.as_ref().map(|_| if self.listen_busy() { "listen" } else { "busy" });
         let st = super::system::state(
             self.trigger.map(|t| t.label),
             self.setup_needed,
             self.ready,
             &self.model_name,
-            self.relaunch.is_some(),
+            wait,
+            self.update_available.as_deref(),
         );
         self.main_call("state", &st);
     }
@@ -3044,6 +3257,7 @@ impl Daemon {
                 // (le fil de transcription garde sa copie : seul ce qui est lu ici change à chaud)
                 if let Ok(c) = Config::load() {
                     self.cfg.dictation.tap_hint = c.dictation.tap_hint;
+                    self.cfg.general.check_updates = c.general.check_updates;
                 }
             }
             "open" => {
@@ -3433,6 +3647,7 @@ pub fn run(cfg: Config, args: DictateArgs) -> Result<()> {
         mic,
         mic_warned: false,
         mic_opening: false,
+        limit_left: None,
         rec_finishing: Vec::new(),
         rec_stopped_at: None,
         engine_error: None,
@@ -3444,6 +3659,11 @@ pub fn run(cfg: Config, args: DictateArgs) -> Result<()> {
         app_menu: None,
         setup_needed: false,
         relaunch: None,
+        relaunch_wait_logged: false,
+        // fixée par `init` (état gardé sur le disque)
+        update_next: u64::MAX,
+        update_checking: false,
+        update_available: None,
         exit_code: 0,
         main_poll: None,
         main_page: String::new(),
@@ -3482,6 +3702,29 @@ mod tests {
 
     fn stats_of(x: &[f32]) -> crate::audio::TakeStats {
         crate::audio::take_stats(x, SAMPLE_RATE)
+    }
+
+    #[test]
+    fn limit_warning_window() {
+        let w = |s| limit_window(Duration::from_secs(s)).map(|d| d.as_secs());
+        assert_eq!(w(45), None, "limite très courte : pas d'alerte");
+        assert_eq!(w(60), Some(30));
+        assert_eq!(w(240), Some(60));
+        assert_eq!(w(600), Some(120));
+        assert_eq!(w(1800), Some(120));
+        assert_eq!(left_label(120), "2:00");
+        assert_eq!(left_label(95), "1:35");
+        assert_eq!(left_label(31), "0:31");
+        assert_eq!(left_label(30), "30 s");
+        assert_eq!(left_label(1), "1 s");
+    }
+
+    #[test]
+    fn limit_labels() {
+        assert_eq!(limit_label(600), "10 min");
+        assert_eq!(limit_label(90), "1 min 30 s");
+        assert_eq!(limit_label(45), "45 s");
+        assert_eq!(limit_label(0), "5 s"); // plancher du fil audio
     }
 
     #[test]

@@ -636,12 +636,25 @@ function buildNav() {
   }
 }
 function updateNavBadges() {
-  const a = document.querySelector('#nav a[data-k="autorisations"]');
-  if (!a || !SYS) return;
+  if (!SYS) return;
   const missing = SYS.mic !== 'granted' || !SYS.ax || (SYS.globe.uses_fn && !SYS.globe.ok);
+  navBadge('autorisations', missing, 'Autorisation manquante');
+  navBadge('apropos', !!SYS.update_available && !SYS.update_installed, 'Mise à jour disponible');
+}
+function navBadge(k, on, title) {
+  const a = document.querySelector(`#nav a[data-k="${k}"]`);
+  if (!a) return;
   const b = a.querySelector('.badge');
-  if (missing && !b) a.append(h('span', { class: 'badge', title: 'Autorisation manquante' }));
-  if (!missing && b) b.remove();
+  if (on && !b) a.append(h('span', { class: 'badge', title }));
+  if (!on && b) b.remove();
+}
+// Relance demandée mais différée : dictée ou enregistrement en cours, ou conversation écoutée pas
+// encore déposée (la relance attend son dépôt, qui peut prendre plusieurs minutes).
+function relaunchBanner(s) {
+  if (!s?.relaunch_pending) return null;
+  const when = s.relaunch_wait === 'listen' ? 'après le dépôt de la conversation écoutée en cours' : 'dès qu\'aucune dictée n\'est en cours';
+  const what = s.update_installed ? `Version ${s.update_installed} installée : relance de vocscript ${when}…` : `Relance de vocscript ${when}…`;
+  return h('div', { class: 'banner' }, h('div', { class: 'grow' }, what));
 }
 
 // --- réglages ------------------------------------------------------------------------
@@ -805,9 +818,11 @@ const SETTINGS_PAGES = {
         txt(v['listen.gap_minutes'], x => saveSetting('listen.gap_minutes', x), { type: 'number', min: 0.5, max: 60, step: 0.5 }))),
   ]],
   confidentialite: ['Confidentialité', 'Tout reste sur ce Mac.', (v) => [
-    h('div', { class: 'banner' }, h('div', { class: 'grow' }, 'La reconnaissance vocale tourne sur ce Mac. Aucun compte, aucune télémétrie. Seul le téléchargement des modèles (et la recherche de mises à jour, si vous la lancez) sort sur Internet.')),
+    h('div', { class: 'banner' }, h('div', { class: 'grow' }, 'La reconnaissance vocale tourne sur ce Mac. Aucun compte, aucune télémétrie. Seuls le téléchargement des modèles et la recherche des mises à jour sortent sur Internet.')),
     group(null,
-      srow('Mode local strict', 'Refuse toute connexion vers un hôte non local (LLM, webhooks, URL).', sw('lo', v['general.local_only'], x => saveSetting('general.local_only', x))),
+      srow('Mode local strict', 'Refuse toute connexion vers un hôte non local (LLM, webhooks, URL). La recherche des mises à jour a son propre réglage, juste en dessous.', sw('lo', v['general.local_only'], x => saveSetting('general.local_only', x))),
+      srow('Rechercher les mises à jour', 'Une fois par jour, une seule requête à GitHub, qui ne reçoit que la version de vocscript (aucun identifiant). Une notification annonce une nouvelle version ; rien n\'est installé sans votre clic.',
+        sw('maj', v['general.check_updates'], x => saveSetting('general.check_updates', x))),
       srow('Historique', 'Garde les dictées et transcriptions pour la recherche et les statistiques.', sw('hist', v['history.enabled'], x => saveSetting('history.enabled', x))),
       srow('Durée de conservation du texte', 'En jours ; 0 = sans limite.', txt(v['history.retention_days'], x => saveSetting('history.retention_days', x), { type: 'number', min: 0, max: 36500 })),
       srow('Durée de conservation de l\'audio', 'En jours ; 0 = sans limite.', txt(v['history.audio_retention_days'], x => saveSetting('history.audio_retention_days', x), { type: 'number', min: 0, max: 36500 }))),
@@ -911,7 +926,7 @@ async function viewPermissions(my) {
   const box = h('div', { class: 'group' });
   const draw = s => set(box, permRows(s));
   set(main, h('div', { class: 'page-h' }, h('div', {}, h('h1', {}, 'Autorisations'), h('p', { class: 'sub' }, 'Ce dont vocscript a besoin pour dicter dans toutes vos apps.'))),
-    SYS?.relaunch_pending && h('div', { class: 'banner' }, h('div', { class: 'grow' }, 'Relance de vocscript dès qu\'aucune dictée n\'est en cours…')),
+    relaunchBanner(SYS),
     box);
   if (SYS) draw(SYS); else set(box, h('div', { class: 'empty' }, 'État indisponible hors de l\'application.'));
   onSys = draw;
@@ -924,13 +939,15 @@ async function viewAbout(my, arg) {
   if (!SYS && NATIVE) { native('state'); await new Promise(r => { sysWaiters.push(r); setTimeout(r, 800); }); }
   if (my !== seq) return;
   const upd = h('div', { class: 'muted small' });
+  const wait = h('div');
+  const offer = (latest, current) => h('div', { class: 'banner' }, h('div', { class: 'grow' }, `Version ${latest} disponible (vous avez ${current}).`),
+    h('button', { class: 'btn primary', onclick: e => { e.target.disabled = true; e.target.textContent = 'Installation…'; post('api/update/install', {}).then(() => { set(upd, null); toast('Mise à jour installée : relance…'); native('relaunch', { page: 'apropos' }); }).catch(x => { toast(x.message, true); e.target.disabled = false; e.target.textContent = 'Installer'; }); } }, 'Installer'));
   const check = async () => {
     set(upd, 'Recherche…');
     try {
       const r = await post('api/update/check', {});
-      set(upd, r.newer ? h('div', { class: 'banner' }, h('div', { class: 'grow' }, `Version ${r.latest} disponible (vous avez ${r.current}).`),
-        h('button', { class: 'btn primary', onclick: e => { e.target.disabled = true; e.target.textContent = 'Installation…'; post('api/update/install', {}).then(() => { toast('Mise à jour installée : relance…'); native('relaunch', { page: 'apropos' }); }).catch(x => { toast(x.message, true); e.target.disabled = false; e.target.textContent = 'Installer'; }); } }, 'Installer'))
-        : `vocscript est à jour (${r.current}).`);
+      set(upd, r.installed ? `Version ${r.installed} installée : elle s'ouvrira à la relance de vocscript.`
+        : r.newer ? offer(r.latest, r.current) : `vocscript est à jour (${r.current}).`);
     } catch (e) { set(upd, failed(e)); }
   };
   set(main, h('div', { class: 'about' },
@@ -940,9 +957,14 @@ async function viewAbout(my, arg) {
     h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: check }, 'Rechercher les mises à jour'),
       h('a', { class: 'btn', href: PROJECT_URL }, 'Page du projet')),
-    upd,
+    upd, wait,
     h('p', { class: 'muted small', style: 'margin-top:24px' }, 'Logiciel libre sous licence MIT. Reconnaissance : whisper.cpp. Aucune donnée ne quitte ce Mac.')));
   if (arg === 'maj') check();
+  // version trouvée par la recherche quotidienne : proposée sans nouvelle requête
+  else if (SYS?.update_available && !SYS.update_installed) set(upd, offer(SYS.update_available, SYS.version));
+  const drawWait = st => set(wait, relaunchBanner(st));
+  if (SYS) drawWait(SYS);
+  onSys = drawWait;
 }
 
 // --- assistant de premier lancement -------------------------------------------------------

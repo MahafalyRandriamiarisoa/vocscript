@@ -64,15 +64,20 @@ Transcription de fichiers (WAV, MP3, M4A, MP4, MOV, FLAC, OGG…) en ligne de co
 
 - La reconnaissance (whisper.cpp, accéléré par Metal) tourne **sur votre Mac**.
 - **Aucun compte, aucune télémétrie, aucun envoi.** Le mode local strict, activé par défaut,
-  refuse toute connexion vers un hôte non local.
-- Seules sorties réseau, toujours à votre demande : le téléchargement des modèles (empreinte
-  SHA-256 vérifiée) et la recherche de mises à jour (bouton dans À propos).
+  refuse toute connexion vers un hôte non local (LLM, webhooks, URL).
+- Seules sorties réseau : le téléchargement des modèles (à votre demande, empreinte SHA-256
+  vérifiée) et la recherche des mises à jour : **une requête par jour** à l'API GitHub, qui ne
+  reçoit que la version de vocscript (aucun identifiant). Désactivable dans Réglages >
+  Confidentialité > Rechercher les mises à jour ; le bouton d'À propos reste disponible.
 - Le journal (`~/Library/Logs/vocscript.log`) ne contient jamais le texte dicté.
 
 ## Mise à jour et désinstallation
 
-- **Mettre à jour** : À propos > Rechercher les mises à jour, ou relancer la commande
-  d'installation. Les autorisations sont conservées.
+- **Mettre à jour** : une notification annonce chaque nouvelle version, une seule fois ;
+  l'icône de la barre des menus propose alors « Installer la version … ». Sinon : À propos >
+  Rechercher les mises à jour, ou relancer la commande d'installation. Rien n'est installé sans
+  votre clic, les autorisations sont conservées, et vocscript se relance seulement au repos :
+  ni dictée en cours, ni conversation écoutée pas encore déposée.
 - **Désinstaller** :
 
   ```sh

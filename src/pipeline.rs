@@ -176,6 +176,7 @@ pub fn transcribe_file_split(
         beam_size: req.beam_size,
         drop_annotations: req.drop_annotations,
         adaptive_audio_ctx: false,
+        vad_threshold: crate::asr::VAD_THRESHOLD,
     };
 
     let mut language = String::new();

@@ -177,7 +177,8 @@ pub fn state(
     setup_needed: bool,
     ready: bool,
     model: &str,
-    relaunch_pending: bool,
+    relaunch_wait: Option<&str>,
+    update_available: Option<&str>,
 ) -> Value {
     let globe = super::keytap::globe_key_usage();
     let ax = super::accessibility_trusted();
@@ -199,6 +200,13 @@ pub fn state(
         "ram_gb": ram_gb(),
         "login": login_enabled(),
         "app": std::env::current_exe().map(|p| p.to_string_lossy().contains(".app/Contents/MacOS/")).unwrap_or(false),
-        "relaunch_pending": relaunch_pending,
+        "relaunch_pending": relaunch_wait.is_some(),
+        // relance différée par "listen" (conversation écoutée pas encore déposée) ou "busy"
+        // (dictée, enregistrement, transcription)
+        "relaunch_wait": relaunch_wait,
+        // recherche automatique : version plus récente trouvée ; version déjà installée par ce
+        // processus, qui s'ouvrira à la relance
+        "update_available": update_available,
+        "update_installed": crate::update::installed(),
     })
 }

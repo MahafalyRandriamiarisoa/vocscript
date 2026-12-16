@@ -1,6 +1,6 @@
 //! Moteur de reconnaissance whisper.cpp (Metal sur Apple Silicon).
 
-use super::{AsrOptions, Segment, Word, is_annotation, is_hallucination, models};
+use super::{AsrOptions, Segment, VAD_THRESHOLD, Word, is_annotation, is_hallucination, models};
 use anyhow::{Context, Result, anyhow};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -136,7 +136,7 @@ impl Vad {
 
     /// Zones de parole (indices d'échantillons, 16 kHz).
     pub fn regions(&mut self, samples: &[f32]) -> Result<Vec<(usize, usize)>> {
-        vad_regions(&mut self.ctx, samples)
+        vad_regions(&mut self.ctx, samples, VAD_THRESHOLD)
     }
 }
 
@@ -147,9 +147,9 @@ fn new_vad_ctx(path: &str) -> Result<WhisperVadContext> {
     WhisperVadContext::new(path, cp).context("chargement du modèle VAD")
 }
 
-fn vad_regions(vctx: &mut WhisperVadContext, samples: &[f32]) -> Result<Vec<(usize, usize)>> {
+fn vad_regions(vctx: &mut WhisperVadContext, samples: &[f32], threshold: f32) -> Result<Vec<(usize, usize)>> {
     let mut vp = WhisperVadParams::new();
-    vp.set_threshold(0.5);
+    vp.set_threshold(threshold);
     vp.set_min_speech_duration(250);
     vp.set_min_silence_duration(500);
     vp.set_speech_pad(200);
@@ -232,14 +232,14 @@ impl Engine {
     /// Zones de parole (indices d'échantillons) détectées par Silero VAD.
     /// NB : whisper.cpp n'applique pas son VAD intégré via `whisper_full_with_state`
     /// (chemin utilisé par whisper-rs) ; on le fait donc ici.
-    pub fn speech_regions(&self, samples: &[f32]) -> Result<Option<Vec<(usize, usize)>>> {
+    pub fn speech_regions(&self, samples: &[f32], threshold: f32) -> Result<Option<Vec<(usize, usize)>>> {
         let Some(path) = &self.vad_model else { return Ok(None) };
         let mut guard = self.vad.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
             *guard = Some(new_vad_ctx(path)?);
         }
         match guard.as_mut() {
-            Some(ctx) => vad_regions(ctx, samples).map(Some),
+            Some(ctx) => vad_regions(ctx, samples, threshold).map(Some),
             None => Ok(None),
         }
     }
@@ -289,7 +289,7 @@ impl Engine {
         let mut audio: &[f32] = samples;
         if opts.vad
             && samples.len() > super::super::audio::SAMPLE_RATE as usize * 2
-            && let Some(regions) = self.speech_regions(samples)?
+            && let Some(regions) = self.speech_regions(samples, opts.vad_threshold)?
         {
             if regions.is_empty() {
                 return Ok(AsrOutput {

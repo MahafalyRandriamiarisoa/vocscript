@@ -11,10 +11,14 @@ l'automatisation (CLI, dossiers surveillés, API HTTP, MCP, webhooks).
 - Reconnaissance : whisper.cpp (Metal) via `whisper-rs`, VAD Silero.
 - Aucun compte, aucune télémétrie. Le **mode local strict** (activé par défaut) refuse toute
   connexion vers un hôte non local (LLM, webhooks, URL).
-- Seules sorties réseau possibles, toujours à votre demande : le téléchargement des modèles
-  (Hugging Face, empreinte SHA-256 vérifiée), la recherche de mises à jour (bouton « Rechercher
-  les mises à jour », releases GitHub) et la transcription d'URL via `yt-dlp` (uniquement avec
-  `--allow-network`).
+- Seules sorties réseau possibles : le téléchargement des modèles (Hugging Face, empreinte
+  SHA-256 vérifiée), la transcription d'URL via `yt-dlp` (uniquement avec `--allow-network`),
+  toutes deux à votre demande, et la recherche des mises à jour (releases GitHub) : bouton
+  « Rechercher les mises à jour », et **une requête par jour** à l'API GitHub, qui ne reçoit que
+  la version de vocscript (aucun identifiant). Une nouvelle version est annoncée une fois par une
+  notification ; rien n'est installé sans clic. Cette recherche ne dépend pas du mode local
+  strict : elle se coupe dans Réglages > Confidentialité, ou avec `check_updates = false` dans
+  `[general]`.
 
 ## Installation
 
@@ -92,6 +96,12 @@ Le mécanisme reprend celui de Willow Voice, sur la touche **Fn** (touche Globe)
   n'envoie que des zéros, prise sans voix, modèle indisponible : la bulle le dit en orange,
   pendant la prise quand c'est possible. Une prise faite pendant le chargement du modèle
   (juste après le lancement) attend son tour au lieu d'être refusée.
+- **Durée maximale d'une dictée** : 10 min par défaut (`[dictation] max_duration_s`, en
+  secondes). Elle s'annonce : 2 min avant, la bulle prend un liseré et une jauge orange qui se
+  vide, avec le temps restant (un son discret) ; dans les 30 dernières secondes, tout passe au
+  rouge et la bulle compte les secondes (un second son). À la limite, la prise s'arrête, une
+  notification le dit et le texte dicté jusque-là arrive. Pour une limite courte, l'alerte
+  commence au dernier quart (au moins 30 s) ; sous une minute, pas d'alerte.
 - **Fn+Espace** : **mode Enregistrement** (voir plus bas), l'équivalent du bouton
   d'enregistrement de ChatGPT.
 - Raccourci classique optionnel (`hotkey`, aucun par défaut ; ex. `"alt+space"`) : maintenir = push-to-talk, appui bref = mains libres.

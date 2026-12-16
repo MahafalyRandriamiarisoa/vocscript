@@ -65,6 +65,9 @@ pub struct General {
     pub use_gpu: bool,
     /// Mode strictement local : refuse tout hôte réseau non local (LLM, webhooks, URL).
     pub local_only: bool,
+    /// Recherche automatique des mises à jour, une fois par jour : une requête à l'API GitHub, qui
+    /// ne reçoit que la version de l'app. Indépendante de `local_only` (voir `update`).
+    pub check_updates: bool,
     /// Détection d'activité vocale (Silero VAD) avant Whisper.
     pub vad: bool,
 }
@@ -78,6 +81,7 @@ impl Default for General {
             threads: 0,
             use_gpu: true,
             local_only: true,
+            check_updates: true,
             vad: true,
         }
     }
@@ -573,6 +577,7 @@ dictation_model = ""             # modèle plus léger pour la dictée (vide = m
 threads = 0                      # 0 = automatique
 use_gpu = true                   # Metal sur Apple Silicon
 local_only = true                # refuse tout hôte non local (LLM, webhooks, URL)
+check_updates = true             # nouvelle version ? une requête par jour à GitHub (version de l'app seulement)
 vad = true                       # Silero VAD : ignore les silences, limite les hallucinations
 
 [dictation]
@@ -589,7 +594,7 @@ restore_clipboard = true
 sounds = true
 profile = "brut"                 # profil par défaut, voir [profiles.*]
 min_duration_ms = 350
-max_duration_s = 600
+max_duration_s = 600             # durée maximale d'une dictée (s) : bulle orange et jauge jusqu'à 2 min avant, rouge 30 s avant, puis arrêt et transcription
 keep_audio = false               # conserver l'audio des dictées (purgé après history.audio_retention_days)
 keep_mic_open = false
 input_device = ""                # fragment du nom du micro ; vide = défaut système

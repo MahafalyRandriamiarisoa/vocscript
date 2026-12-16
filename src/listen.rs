@@ -98,12 +98,20 @@ pub type Sink = Arc<dyn Fn(Event) + Send + Sync>;
 pub struct Handle {
     pub stop: Arc<AtomicBool>,
     pub paused: Arc<AtomicBool>,
+    /// Conversation en cours, voir `busy()`.
+    busy: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Handle {
     pub fn is_finished(&self) -> bool {
         self.thread.as_ref().is_none_or(|t| t.is_finished())
+    }
+
+    /// Une conversation n'est pas encore déposée : quelqu'un parle, des fenêtres attendent leur
+    /// transcription, ou le dépôt (compte rendu compris) tourne encore. Une relance attend.
+    pub fn busy(&self) -> bool {
+        !self.is_finished() && self.busy.load(Ordering::SeqCst)
     }
 
     /// Arrête et attend la fin (au plus `timeout`) ; renvoie vrai si tout est terminé.
@@ -139,17 +147,19 @@ pub fn pick_device(hint: &str) -> String {
 pub fn spawn(cfg: Config, args: ListenArgs, sink: Sink) -> Handle {
     let stop = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
-    let (s, p) = (stop.clone(), paused.clone());
+    let busy = Arc::new(AtomicBool::new(false));
+    let (s, p, b) = (stop.clone(), paused.clone(), busy.clone());
     let thread = std::thread::Builder::new()
         .name("listen".into())
         .spawn(move || {
-            if let Err(e) = run_loop(&cfg, &args, &s, &p, &sink) {
+            if let Err(e) = run_loop(&cfg, &args, &s, &p, &b, &sink) {
                 sink(Event::Warning(format!("écoute continue arrêtée : {e:#}")));
             }
+            b.store(false, Ordering::SeqCst);
             sink(Event::Stopped);
         })
         .expect("thread d'écoute");
-    Handle { stop, paused, thread: Some(thread) }
+    Handle { stop, paused, busy, thread: Some(thread) }
 }
 
 /// `vocscript listen` : écoute au premier plan (Ctrl+C pour terminer et déposer).
@@ -465,7 +475,14 @@ enum Source {
     File { samples: Vec<f32>, pos: usize, realtime: bool },
 }
 
-fn run_loop(cfg: &Config, args: &ListenArgs, stop: &AtomicBool, paused: &AtomicBool, sink: &Sink) -> Result<()> {
+fn run_loop(
+    cfg: &Config,
+    args: &ListenArgs,
+    stop: &AtomicBool,
+    paused: &AtomicBool,
+    busy: &AtomicBool,
+    sink: &Sink,
+) -> Result<()> {
     let lc = &cfg.listen;
     let gap_s = args.gap.unwrap_or(lc.gap_minutes).max(0.05) * 60.0;
     let max_s = lc.max_minutes.max(1) as f64 * 60.0;
@@ -658,6 +675,13 @@ fn run_loop(cfg: &Config, args: &ListenArgs, stop: &AtomicBool, paused: &AtomicB
                 i += 1;
             }
         }
+        // 6. conversation pas encore déposée : une conversation sort de `convs` dès que son dépôt
+        // commence, alors que ce dépôt (compte rendu) est l'étape lente ; il compte donc aussi.
+        deposits.retain(|d| !d.is_finished());
+        busy.store(
+            gate.speaking() || !window.is_empty() || !convs.is_empty() || !deposits.is_empty(),
+            Ordering::SeqCst,
+        );
         if ended {
             if convs.is_empty() {
                 break;
